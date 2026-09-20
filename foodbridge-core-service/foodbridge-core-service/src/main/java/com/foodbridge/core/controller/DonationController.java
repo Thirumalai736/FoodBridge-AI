@@ -1,10 +1,13 @@
 package com.foodbridge.core.controller;
 
 import com.foodbridge.core.dto.FoodDonationResponseDTO;
+import com.foodbridge.core.dto.FoodSafetyDTOs;
 import com.foodbridge.core.entity.FoodDonation;
 import com.foodbridge.core.service.DonationService;
+import com.foodbridge.core.service.FoodSafetyAssessmentService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -21,9 +24,16 @@ public class DonationController {
     private static final Logger log = LoggerFactory.getLogger(DonationController.class);
 
     private final DonationService donationService;
+    private final FoodSafetyAssessmentService foodSafetyAssessmentService;
 
     public DonationController(DonationService donationService) {
+        this(donationService, new FoodSafetyAssessmentService());
+    }
+
+    @Autowired
+    public DonationController(DonationService donationService, FoodSafetyAssessmentService foodSafetyAssessmentService) {
         this.donationService = donationService;
+        this.foodSafetyAssessmentService = foodSafetyAssessmentService;
     }
 
     private Long getAuthUserId() {
@@ -194,5 +204,14 @@ public class DonationController {
         Long authUserId = getAuthUserId();
         boolean isAdmin = hasRole(authentication, "ADMIN");
         return ResponseEntity.ok(donationService.getDonationTracking(id, authUserId, isAdmin));
+    }
+
+    @PostMapping({"/assess-safety", "/analyze-ai"})
+    public ResponseEntity<?> assessSafety(@RequestBody FoodSafetyDTOs.FoodSafetyAssessmentRequest request, Authentication authentication) {
+        if (authentication == null) {
+            return ResponseEntity.status(401).body(Map.of("message", "Unauthorized"));
+        }
+        FoodSafetyDTOs.FoodSafetyAssessmentResponse response = foodSafetyAssessmentService.assessSafety(request);
+        return ResponseEntity.ok(response);
     }
 }

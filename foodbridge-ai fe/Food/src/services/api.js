@@ -413,21 +413,23 @@ export const api = {
     },
 
     async analyzeAi(data) {
-      const prepTimeStr = `${data.preparationDate}T${data.preparationTime || "08:00"}`;
-      const prepDate = new Date(prepTimeStr);
-      const safeHours = (data.storageCondition || "").toLowerCase().includes("hot") ? 6 : 8;
-      const estimatedSafeUntil = new Date((isNaN(prepDate.getTime()) ? Date.now() : prepDate.getTime()) + safeHours * 3600 * 1000).toISOString();
-
-      return {
-        safetyStatus: "SAFE",
-        aiFreshnessScore: 94,
-        estimatedSafeUntil,
-        wasteRiskScore: 20,
-        confidenceScore: 90,
-        remarks: "Evaluated via rule-based safety heuristics (RULE_BASED_SAFETY_ENGINE). Insulated container transport recommended.",
-        isHeuristicEstimate: true,
-        calculationModel: "RULE_BASED_SAFETY_ENGINE"
+      const payload = {
+        foodName: data.foodName,
+        category: data.category,
+        preparationDate: data.preparationDate,
+        preparationTime: data.preparationTime,
+        preparedTime: data.preparedTime || (data.preparationDate && data.preparationTime ? `${data.preparationDate}T${data.preparationTime}` : undefined),
+        storageCondition: data.storageCondition,
+        imageUrl: data.imageUrl
       };
+      return await request("/api/donations/assess-safety", {
+        method: "POST",
+        body: JSON.stringify(payload)
+      });
+    },
+
+    async assessSafety(data) {
+      return await this.analyzeAi(data);
     },
 
     async updateStatus(id, status, userId, remarks, scheduledPickupTime) {

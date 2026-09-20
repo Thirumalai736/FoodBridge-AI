@@ -16,7 +16,9 @@ import {
   Sparkles,
   MapPin,
   AlertCircle,
-  BrainCircuit
+  BrainCircuit,
+  ShieldCheck,
+  AlertTriangle
 } from "lucide-react";
 import RegistrationMapPicker from "../components/RegistrationMapPicker";
 const COMMON_SUGGESTIONS = [
@@ -151,6 +153,7 @@ export default function AddDonationPage() {
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [analyzingAI, setAnalyzingAI] = useState(false);
   const [aiAnalysisResult, setAiAnalysisResult] = useState(null);
+  const [analysisError, setAnalysisError] = useState("");
   const [saving, setSaving] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
   const [fieldErrors, setFieldErrors] = useState({});
@@ -273,24 +276,32 @@ export default function AddDonationPage() {
     }
   };
   const handleAIAnalysis = async () => {
-    if (!foodName.trim() || !category || !preparedTime || !storageCondition.trim()) {
-      setErrorMessage("Please specify Food Name, Category, Preparation Time, and Storage Condition before running AI analysis.");
+    setAnalysisError("");
+    const missing = [];
+    if (!foodName.trim()) missing.push("Food Name");
+    if (!category) missing.push("Category");
+    if (!preparedTime) missing.push("Preparation Time");
+    if (!storageCondition.trim()) missing.push("Storage Condition");
+
+    if (missing.length > 0) {
+      setAnalysisError(`Please specify ${missing.join(", ")} before assessing food safety.`);
       return;
     }
+
     setAnalyzingAI(true);
-    setErrorMessage("");
     try {
       const parts = preparedTime.split("T");
       const result = await api.donations.analyzeAi({
-        foodName,
+        foodName: foodName.trim(),
         category,
         preparationDate: parts[0] || "",
         preparationTime: parts[1] || "",
-        storageCondition,
+        preparedTime,
+        storageCondition: storageCondition.trim(),
         imageUrl: imageUrl || void 0
       });
       setAiAnalysisResult(result);
-      if (result.estimatedSafeUntil) {
+      if (result && result.estimatedSafeUntil) {
         const dObj = new Date(result.estimatedSafeUntil);
         const pad = (n) => String(n).padStart(2, "0");
         if (!isNaN(dObj.getTime())) {
@@ -299,11 +310,63 @@ export default function AddDonationPage() {
         }
       }
     } catch (err) {
-      alert(err.message || "AI Analysis offline.");
+      setAnalysisError(err.message || "Food safety assessment failed. Please check inputs and try again.");
     } finally {
       setAnalyzingAI(false);
     }
   };
+
+  const normalizedSafety = useMemo(() => {
+    if (!aiAnalysisResult) return null;
+
+    // Safe normalization handling both canonical and legacy fields
+    const rawFreshness = aiAnalysisResult.freshnessScore ?? aiAnalysisResult.aiFreshnessScore;
+    const rawConfidence = aiAnalysisResult.confidenceScore ?? aiAnalysisResult.aiConfidence ?? null;
+    const rawSafeWindow = aiAnalysisResult.safeWindowHours ?? aiAnalysisResult.shelfLifeHours ?? aiAnalysisResult.remainingSafeHours;
+    const rawRecommendation = aiAnalysisResult.recommendation ?? aiAnalysisResult.remarks;
+    const assessmentType = aiAnalysisResult.assessmentType ?? "RULE_BASED_SAFETY_ENGINE";
+    const safetyStatus = aiAnalysisResult.safetyStatus ?? "SAFE";
+
+    const freshnessDisplay = (rawFreshness !== undefined && rawFreshness !== null && !isNaN(Number(rawFreshness)))
+      ? `${Number(rawFreshness)}%`
+      : "Not available";
+
+    let confidenceDisplay = "Not available";
+    if (rawConfidence !== undefined && rawConfidence !== null && !isNaN(Number(rawConfidence))) {
+      confidenceDisplay = `${Number(rawConfidence)}%`;
+    } else if (assessmentType === "RULE_BASED_SAFETY_ENGINE" || rawConfidence === null) {
+      confidenceDisplay = "Not applicable — rule-based assessment";
+    }
+
+    const safeWindowDisplay = (rawSafeWindow !== undefined && rawSafeWindow !== null && !isNaN(Number(rawSafeWindow)))
+      ? `${Number(rawSafeWindow)} hrs`
+      : "Not available";
+
+    const recommendationDisplay = (rawRecommendation && typeof rawRecommendation === "string" && rawRecommendation.trim().length > 0)
+      ? rawRecommendation.trim()
+      : "Not available";
+
+    const assessmentTypeLabel = assessmentType === "VISION_MODEL"
+      ? "Vision Model Assessment"
+      : assessmentType === "ML_MODEL"
+      ? "ML Model Assessment"
+      : "Rule-Based Safety Engine";
+
+    return {
+      safetyStatus,
+      freshnessScore: rawFreshness,
+      confidenceScore: rawConfidence,
+      safeWindowHours: rawSafeWindow,
+      recommendation: rawRecommendation,
+      freshnessDisplay,
+      confidenceDisplay,
+      safeWindowDisplay,
+      recommendationDisplay,
+      assessmentType,
+      assessmentTypeLabel,
+      reasons: Array.isArray(aiAnalysisResult.reasons) ? aiAnalysisResult.reasons : []
+    };
+  }, [aiAnalysisResult]);
   const handleSubmit = async (e) => {
     e.preventDefault();
     setErrorMessage("");
@@ -389,8 +452,14 @@ export default function AddDonationPage() {
         visualAppearanceGrade: visualGrade ? parseInt(visualGrade) : void 0,
         safetyNotes: safetyNotes.trim() || void 0,
         imageUrl: imageUrl || void 0,
-        aiFreshnessScore: aiAnalysisResult?.aiFreshnessScore,
-        aiConfidence: aiAnalysisResult?.aiConfidence,
+        freshnessScore: normalizedSafety?.freshnessScore,
+        aiFreshnessScore: normalizedSafety?.freshnessScore,
+        confidenceScore: normalizedSafety?.confidenceScore,
+        aiConfidence: normalizedSafety?.confidenceScore,
+        safeWindowHours: normalizedSafety?.safeWindowHours,
+        recommendation: normalizedSafety?.recommendation,
+        safetyStatus: normalizedSafety?.safetyStatus,
+        assessmentType: normalizedSafety?.assessmentType,
         estimatedSafeUntil: aiAnalysisResult?.estimatedSafeUntil,
         aiInputs: {
           eventType: eventType || "HOSTEL_MEAL",
@@ -920,53 +989,92 @@ export default function AddDonationPage() {
                 </div>}
             </div>
 
-            {
-    /* AI Expiration & Safety Assessment Engine */
-  }
+            {/* Food Safety & Freshness Assessment Section */}
             <div className="bg-emerald-50/50 border border-emerald-100 rounded-2xl p-4 space-y-4">
               <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 border-b border-emerald-100 pb-3">
                 <div>
                   <h3 className="text-xs font-black text-emerald-950 uppercase tracking-wider flex items-center gap-1.5">
-                    <Sparkles className="w-4 h-4 text-emerald-600" /> AI Expiration & Freshness Predictor
+                    <ShieldCheck className="w-4 h-4 text-emerald-600" /> Food Safety & Freshness Assessment
                   </h3>
-                  <p className="text-[10px] text-slate-500 mt-0.5">Audit food parameters to predict safe consumption shelf-life.</p>
+                  <p className="text-[10px] text-slate-500 mt-0.5">
+                    Rule-based assessment of preparation time and storage parameters to evaluate safe shelf-life.
+                  </p>
                 </div>
                 
                 <button
-    type="button"
-    onClick={handleAIAnalysis}
-    disabled={analyzingAI}
-    className="bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 text-white font-black text-[10px] uppercase tracking-wider px-4 py-2 rounded-xl flex items-center gap-1.5 transition-all cursor-pointer"
-  >
-                  {analyzingAI ? <>
+                  type="button"
+                  onClick={handleAIAnalysis}
+                  disabled={analyzingAI}
+                  className="bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 text-white font-black text-[10px] uppercase tracking-wider px-4 py-2 rounded-xl flex items-center gap-1.5 transition-all cursor-pointer"
+                >
+                  {analyzingAI ? (
+                    <>
                       <div className="w-3 h-3 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                      Analyzing...
-                    </> : <>
-                      <Sparkles className="w-3.5 h-3.5" /> Analyze Food with AI
-                    </>}
+                      Assessing...
+                    </>
+                  ) : (
+                    <>
+                      <ShieldCheck className="w-3.5 h-3.5" /> Assess Food Safety & Freshness
+                    </>
+                  )}
                 </button>
               </div>
 
-              {aiAnalysisResult && <div className="space-y-3">
-                  <div className="grid grid-cols-3 gap-2">
+              {analysisError && (
+                <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-700 text-xs font-semibold flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+                  <span>{analysisError}</span>
+                </div>
+              )}
+
+              {normalizedSafety && (
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full border ${
+                      normalizedSafety.safetyStatus === "SAFE"
+                        ? "bg-emerald-100 text-emerald-800 border-emerald-200"
+                        : normalizedSafety.safetyStatus === "REVIEW_REQUIRED"
+                        ? "bg-amber-100 text-amber-800 border-amber-200"
+                        : "bg-rose-100 text-rose-800 border-rose-200"
+                    }`}>
+                      Status: {normalizedSafety.safetyStatus}
+                    </span>
+                    <span className="text-[10px] text-slate-500 font-mono font-medium">
+                      Method: {normalizedSafety.assessmentTypeLabel}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                     <div className="bg-white border border-emerald-100 p-2.5 rounded-xl text-center">
                       <span className="block text-[9px] text-slate-400 font-bold uppercase">Freshness</span>
-                      <span className="text-sm font-black text-emerald-700 font-mono">{aiAnalysisResult.aiFreshnessScore}%</span>
+                      <span className="text-sm font-black text-emerald-700 font-mono">{normalizedSafety.freshnessDisplay}</span>
                     </div>
                     <div className="bg-white border border-emerald-100 p-2.5 rounded-xl text-center">
                       <span className="block text-[9px] text-slate-400 font-bold uppercase">Confidence</span>
-                      <span className="text-sm font-black text-blue-700 font-mono">{aiAnalysisResult.aiConfidence}%</span>
+                      <span className="text-xs sm:text-sm font-black text-blue-700 font-mono block truncate" title={normalizedSafety.confidenceDisplay}>
+                        {normalizedSafety.confidenceDisplay}
+                      </span>
                     </div>
                     <div className="bg-white border border-emerald-100 p-2.5 rounded-xl text-center">
                       <span className="block text-[9px] text-slate-400 font-bold uppercase">Safe Window</span>
-                      <span className="text-sm font-black text-indigo-700 font-mono">{aiAnalysisResult.remainingSafeHours} hrs</span>
+                      <span className="text-sm font-black text-indigo-700 font-mono">{normalizedSafety.safeWindowDisplay}</span>
                     </div>
                   </div>
 
                   <div className="bg-white border border-emerald-100 rounded-xl p-3 text-xs space-y-1.5">
-                    <p className="text-slate-700 font-medium"><strong>Recommendation:</strong> {aiAnalysisResult.recommendation}</p>
+                    <p className="text-slate-700 font-medium">
+                      <strong>Recommendation:</strong> {normalizedSafety.recommendationDisplay}
+                    </p>
+                    {normalizedSafety.reasons.length > 0 && (
+                      <ul className="text-[11px] text-slate-500 list-disc list-inside space-y-0.5 pt-1 border-t border-slate-100">
+                        {normalizedSafety.reasons.map((reason, idx) => (
+                          <li key={idx}>{reason}</li>
+                        ))}
+                      </ul>
+                    )}
                   </div>
-                </div>}
+                </div>
+              )}
             </div>
           </div>
 
