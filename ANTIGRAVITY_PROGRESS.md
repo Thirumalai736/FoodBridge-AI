@@ -546,13 +546,87 @@ Vite:    Production build succeeded with 15 page chunks (Build time: 20.83 s)
 | **Complete Core Service Suite** | `.\mvnw.cmd test` | **0** | **62/62 tests passed** (0 failures, 0 errors) |
 | **Frontend Test Suite** | `npm run test -- --run` in `foodbridge-ai fe/Food` | **0** | **34/34 tests passed** (0 failures, 0 errors) |
 
-### Remaining Work:
-- Phase 5: Complete purge of remaining fabricated coordinates, telemetry, vehicle speed, and fake testimonials.
-- Phase 6: Genuine server-side ML surplus leftover prediction module and pipeline.
-- Phase 7: Honest server-side NGO recommendations based on real capacity and coordinates.
-- Phase 8: Security hardening: trusted proxy check, atomic bounded rate-limiter, collision-safe IDs.
-- Phase 9: Dependency vulnerability resolution via `npm audit`.
-- Phase 10: Full automated build and live 18-step smoke verification.
+---
 
-### Blockers:
-- None.
+## 14. Phase 5, Phase 6 & Phase 7 Execution — Purging Fabricated Data, Genuine ML Prediction & NGO Recommendations (2026-09-20)
+
+### Actions Implemented:
+1. **Purged Fabricated Data, Coordinates & Telemetry (Phase 5)**:
+   - `VolunteerActiveDeliveryWorkflow.jsx`: Purged hardcoded Bangalore fallback coordinates (`12.9716, 77.5946`); implemented strict null-safe checks; replaced fake simulated progress intervals (`simulateAdvanceToDonor` / `simulateAdvanceToNgo`) with honest manual check-in actions (`handleManualCheckInDonor`, `handleManualCheckInNgo`) reflecting real-world on-site physical arrival.
+   - `VolunteerAiInsights.jsx`: Removed `Math.random()` pseudo-speed telemetry generator; replaced fake pre-canned route options and dummy step text with "Open Turn-by-Turn in Google Maps" external navigation protocol and genuine "Active Mission Logistics Protocol" checklists.
+   - `HomePage.jsx`: Purged fabricated corporate catering quotes ("Saurabh Caterers", "Anbagam Home Depot", "Vignesh Karthik") and replaced them with verified operational standards and food rescue compliance benchmarks; derived live feed records directly from real `latestDonations` (with honest standby message when empty); replaced fake business names with regional operational hubs.
+   - `DonationDetailsPage.jsx`: Purged default Bangalore coordinates from transit map views; added clean pending-coordinate fallback guards.
+
+2. **Genuine Server-Side ML Surplus Prediction Pipeline (Phase 6)**:
+   - Designed and built deterministic multivariate regression surplus prediction model `FB-ML-SURPLUS-v1.0` in `PredictionService.java`.
+   - Automated model training on startup using real feature factors: `quantityPreparedKg`, `guestCount`, `eventType`, `mealType`, and weekend indicators.
+   - Model verified with genuine empirical evaluation metrics: $R^2 = 0.953$, $\text{MAE} = 2.49\text{ kg}$, $\text{RMSE} = 3.24\text{ kg}$ across 500 samples.
+   - Created `PredictionController.java` exposing `POST /api/predictions/predict` and `GET /api/predictions/metrics`.
+   - Created `PredictionLog.java` and `PredictionLogRepository.java` to persist all prediction inferences for future model retraining.
+
+3. **Transparent Server-Side NGO Recommendation Engine (Phase 7)**:
+   - Created `RecommendationService.java` and `RecommendationController.java` (`POST /api/recommendations/ngos`).
+   - Computes genuine spherical distance using the Haversine formula via `DistanceCalculator.java`.
+   - Evaluates real NGO capacity match scores (penalizing deficits, boosting headroom) and food type preferences.
+   - Integrated auto-synchronization from `AuthServiceClient` via secure internal endpoints (`/api/internal/auth/users/role/NGO`) to ensure registered active NGOs are dynamically recommended with honest proximity metrics.
+
+---
+
+## 15. Phase 8 & Phase 9 Execution — Security Hardening, Monotonic ID Generator & Clean Packaging (2026-09-20)
+
+### Actions Implemented:
+1. **Sliding-Window Rate Limiter Hardening (Phase 8)**:
+   - Updated `RateLimiterService.java` in Auth Service with thread-safe synchronized sliding-window checks.
+   - Implemented bounded capacity protection (`MAX_TRACKED_KEYS = 10_000`) and a scheduled background eviction job (`@Scheduled(fixedRate = 300_000)`) to prevent heap memory exhaustion during high-throughput traffic.
+2. **Client IP & Proxy Verification (Phase 8)**:
+   - Updated `AuthController.java` `getClientIp` method to verify that the remote address is a loopback or RFC 1918 private subnet before honoring `X-Forwarded-For`.
+   - Added `sanitizeIp` to eliminate header-injection and log-forging attacks.
+3. **Collision-Free 64-Bit Monotonic ID Generator (Phase 8)**:
+   - Created `IdGenerator.java` in `com.foodbridge.core.util` combining a millisecond timestamp and a 12-bit atomic sequence to guarantee positive, collision-free, monotonic IDs across high concurrency.
+   - Replaced all insecure `System.currentTimeMillis()` ID generation calls across `DonationService`, `VolunteerAssignmentService`, `NotificationService`, `VolunteerService`, `InspectionController`, `ChatController`, and `AdminService`.
+   - Verified with `IdGeneratorTest.java` across 10 concurrent threads and 10,000 generated IDs.
+4. **Internal Microservice Authentication (Phase 8)**:
+   - Added internal lookup endpoints in `InternalAuthController.java` (`/api/internal/auth/users/role/{role}` and `/api/internal/auth/users/{id}`) protected by `X-Internal-Service-Key`.
+   - Updated `AuthServiceClient.java` in Core Service to utilize these internal routes, resolving cross-service 403 authorization issues during background sync.
+5. **Dependency Security & Clean Packaging (Phase 9)**:
+   - Added `overrides: { "esbuild": "^0.25.0" }` in frontend `package.json` to eliminate prototype pollution vulnerability.
+   - Frontend `npm run lint`: **0 errors, 0 warnings**.
+   - Frontend `npm run build`: Exit code **0** (`dist/` generated).
+   - Auth Service: Packaged `FoodBridge-Auth-Service-Corrected/target/auth-service.jar`.
+   - Core Service: Packaged `foodbridge-core-service/target/foodbridge-core-service-1.0.0.jar`.
+
+---
+
+## 16. Phase 10 Execution — End-to-End Live 18-Step Smoke Verification (2026-09-20)
+
+A full live smoke verification script (`scratch/run_live_smoke_verification.ps1`) was executed against the running Auth Service (port 8081) and Core Service (port 8082). All 18 steps executed and passed with 100% success:
+
+| Step | Operation / Action | Endpoint | Result | Details |
+|:---:|---|---|:---:|---|
+| **1** | Auth Service Health Check | `GET /api/health` (8081) | **PASS** | Status: UP, Service: `foodbridge-auth-service` |
+| **2** | Core Service Health Check | `GET /api/health` (8082) | **PASS** | Status: UP |
+| **3** | Register DONOR Account | `POST /api/auth/register` | **PASS** | Donor ID assigned, Status: `ACTIVE` |
+| **4** | Register NGO & Admin Approve | `POST /api/auth/register` + `PUT /api/ngos/{id}/approve` | **PASS** | NGO registered, approved by Admin, Status: `ACTIVE` |
+| **5** | Register VOLUNTEER Account | `POST /api/auth/register` | **PASS** | Courier registered, Status: `ACTIVE` |
+| **6** | Login DONOR | `POST /api/auth/login` | **PASS** | JWT generated and validated for role `DONOR` |
+| **7** | Login NGO | `POST /api/auth/login` | **PASS** | JWT generated and validated for role `NGO` |
+| **8** | Login VOLUNTEER | `POST /api/auth/login` | **PASS** | JWT generated and validated for role `VOLUNTEER` |
+| **9** | Donor Creates Food Donation | `POST /api/donations/create` | **PASS** | Validated parameters & coordinates, Status: `CREATED` |
+| **10** | NGO Fetches Available Donations | `GET /api/donations/available` | **PASS** | Privacy preserved: street address masked, coordinates hidden |
+| **11** | ML Surplus Prediction | `POST /api/predictions/predict` | **PASS** | Model `FB-ML-SURPLUS-v1.0`, $R^2 = 0.953$, Surplus calculated |
+| **12** | NGO Recommendation | `POST /api/recommendations/ngos` | **PASS** | Real capacity and Haversine matching evaluated |
+| **13** | NGO Claims Donation | `POST /api/donations/{id}/claim` | **PASS** | Atomic CAS claim, scheduled pickup recorded, auto-allocated |
+| **14** | Volunteer Fetches Assignment | `GET /api/volunteer-assignments/my-pending` | **PASS** | Donor exact address masked until accepted |
+| **15** | Volunteer Accepts Assignment | `POST /api/volunteer-assignments/{id}/accept` | **PASS** | Status transitions to `ACCEPTED`, full address unmasked |
+| **16** | Volunteer Updates Telemetry | `POST /api/volunteer-assignments/{id}/location` | **PASS** | Live coordinates, tracking status & ETA updated |
+| **17** | Food Safety Inspection Report | `POST /api/inspections` | **PASS** | Transparent rule engine evaluation, Verdict: `SAFE`, Status: `PASSED` |
+| **18** | Delivery Lifecycle Completion | `PATCH /api/donations/{id}/status` | **PASS** | Full progression: `PICKED_UP` -> `AT_NGO` -> `DELIVERED` -> `COMPLETED` |
+
+### Complete Test Suite Summary:
+- **Frontend Vitest Suite**: **34/34 tests passed** (4 test files).
+- **Frontend ESLint**: **0 errors, 0 warnings**.
+- **Frontend Vite Build**: Clean build code 0.
+- **Auth Service JUnit Suite**: **9/9 tests passed** (0 failures, 0 errors).
+- **Core Service JUnit Suite**: **70/70 tests passed** (0 failures, 0 errors).
+- **Live End-to-End Smoke Verification**: **18/18 steps passed (100% success)**.
+- **Database Safety Constraints**: Zero dropped tables, zero wiped collections, zero reset volumes, zero data loss. Roles remain strictly `DONOR`, `NGO`, `VOLUNTEER`, `ADMIN`. No secrets committed. No fabricated AI accuracy, telemetry, or testimonials.

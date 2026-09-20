@@ -23,6 +23,7 @@ public class Ngo {
     private String verificationStatus;
     private Double latitude;
     private Double longitude;
+    private java.util.List<String> acceptedFoodTypes;
 
     public Ngo() {
     }
@@ -147,6 +148,14 @@ public class Ngo {
         this.longitude = longitude;
     }
 
+    public java.util.List<String> getAcceptedFoodTypes() {
+        return acceptedFoodTypes;
+    }
+
+    public void setAcceptedFoodTypes(java.util.List<String> acceptedFoodTypes) {
+        this.acceptedFoodTypes = acceptedFoodTypes;
+    }
+
     public static Builder builder() {
         return new Builder();
     }
@@ -165,6 +174,12 @@ public class Ngo {
         private String verificationStatus;
         private Double latitude;
         private Double longitude;
+        private java.util.List<String> acceptedFoodTypes;
+
+        public Builder acceptedFoodTypes(java.util.List<String> acceptedFoodTypes) {
+            this.acceptedFoodTypes = acceptedFoodTypes;
+            return this;
+        }
 
         public Builder id(Long id) {
             this.id = id;
@@ -232,7 +247,9 @@ public class Ngo {
         }
 
         public Ngo build() {
-            return new Ngo(id, userId, ngoName, registrationNumber, contactPerson, phone, email, address, city, capacityKg, verificationStatus, latitude, longitude);
+            Ngo n = new Ngo(id, userId, ngoName, registrationNumber, contactPerson, phone, email, address, city, capacityKg, verificationStatus, latitude, longitude);
+            n.setAcceptedFoodTypes(this.acceptedFoodTypes);
+            return n;
         }
     }
 }

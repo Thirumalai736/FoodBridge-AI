@@ -20,7 +20,7 @@ public class NotificationService {
 
     public Notification sendNotification(Long userId, String role, String title, String message, String type, Long referenceId) {
         Notification notification = Notification.builder()
-                .id(System.currentTimeMillis() + (long)(Math.random() * 1000))
+                .id(com.foodbridge.core.util.IdGenerator.nextId())
                 .userId(userId)
                 .role(role)
                 .title(title)

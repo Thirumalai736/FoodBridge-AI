@@ -222,8 +222,7 @@ public class DonationService {
 
     public FoodDonation createDonation(FoodDonation donation) {
         if (donation.getId() == null) {
-            long id = java.util.UUID.randomUUID().getMostSignificantBits() & Long.MAX_VALUE;
-            donation.setId(id == 0 ? System.currentTimeMillis() : id);
+            donation.setId(com.foodbridge.core.util.IdGenerator.nextId());
         }
         if (donation.getCreatedAt() == null) {
             donation.setCreatedAt(LocalDateTime.now());

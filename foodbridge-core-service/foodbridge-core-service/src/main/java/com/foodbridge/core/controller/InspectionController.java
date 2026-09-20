@@ -168,7 +168,7 @@ public class InspectionController {
                 : (FoodSafetyEngine.STATUS_UNSAFE.equals(verificationStatus) ? "FAILED" : "PENDING_REVIEW");
 
         InspectionReport report = InspectionReport.builder()
-                .id(System.currentTimeMillis())
+                .id(com.foodbridge.core.util.IdGenerator.nextId())
                 .donationId(donation.getId())
                 .pickupId(request.getPickupId() != null ? request.getPickupId() : donation.getId())
                 .volunteerId(volId)

@@ -110,17 +110,19 @@ export default function DonationDetailsPage() {
   const prediction = d.prediction;
   const trackingLogs = d.tracking || [];
   const pickup = d.pickup;
-  const donorLat = pickup && pickup.donorLat || d.lat || 12.9716;
-  const donorLon = pickup && pickup.donorLon || d.lon || 77.5946;
-  const ngoLat = pickup && pickup.ngoLat || 12.982;
-  const ngoLon = pickup && pickup.ngoLon || 77.61;
-  const startLat = pickup && pickup.startLat || donorLat - 0.0116;
-  const startLon = pickup && pickup.startLon || donorLon - 96e-4;
-  const currentLat = pickup && pickup.volunteerLiveLat || startLat;
-  const currentLon = pickup && pickup.volunteerLiveLon || startLon;
+  const donorLat = (pickup && pickup.donorLat) || d.latitude || d.lat || null;
+  const donorLon = (pickup && pickup.donorLon) || d.longitude || d.lon || null;
+  const ngoLat = (pickup && pickup.ngoLat) || null;
+  const ngoLon = (pickup && pickup.ngoLon) || null;
+  const startLat = (pickup && pickup.startLat) || donorLat;
+  const startLon = (pickup && pickup.startLon) || donorLon;
+  const currentLat = (pickup && pickup.volunteerLiveLat) || startLat;
+  const currentLon = (pickup && pickup.volunteerLiveLon) || startLon;
+  const hasRadarCoords = donorLat != null && donorLon != null && ngoLat != null && ngoLon != null;
   const getSvgCoordinates = (clat, clon) => {
-    const latitudes = [startLat, donorLat, ngoLat, currentLat];
-    const longitudes = [startLon, donorLon, ngoLon, currentLon];
+    if (!hasRadarCoords || clat == null || clon == null) return { x: 160, y: 90 };
+    const latitudes = [startLat, donorLat, ngoLat, currentLat].filter((v) => v != null);
+    const longitudes = [startLon, donorLon, ngoLon, currentLon].filter((v) => v != null);
     const minLat = Math.min(...latitudes) - 5e-3;
     const maxLat = Math.max(...latitudes) + 5e-3;
     const minLon = Math.min(...longitudes) - 5e-3;
@@ -212,122 +214,123 @@ export default function DonationDetailsPage() {
               {
     /* Map Canvas */
   }
-              <div className="relative bg-slate-950 border border-slate-800/80 rounded-2xl overflow-hidden h-[180px] flex items-center justify-center">
-                <svg className="absolute inset-0 w-full h-full" viewBox="0 0 320 180" preserveAspectRatio="none">
-                  {
-    /* Grid lines */
-  }
-                  <g stroke="#1E293B" strokeWidth="0.5" strokeDasharray="3,3">
-                    <line x1="40" y1="0" x2="40" y2="180" />
-                    <line x1="80" y1="0" x2="80" y2="180" />
-                    <line x1="120" y1="0" x2="120" y2="180" />
-                    <line x1="160" y1="0" x2="160" y2="180" />
-                    <line x1="200" y1="0" x2="200" y2="180" />
-                    <line x1="240" y1="0" x2="240" y2="180" />
-                    <line x1="280" y1="0" x2="280" y2="180" />
-                    <line x1="0" y1="30" x2="320" y2="30" />
-                    <line x1="0" y1="60" x2="320" y2="60" />
-                    <line x1="0" y1="90" x2="320" y2="90" />
-                    <line x1="0" y1="120" x2="320" y2="120" />
-                    <line x1="0" y1="150" x2="320" y2="150" />
-                  </g>
+              {hasRadarCoords ? (
+                <div className="relative bg-slate-950 border border-slate-800/80 rounded-2xl overflow-hidden h-[180px] flex items-center justify-center">
+                  <svg className="absolute inset-0 w-full h-full" viewBox="0 0 320 180" preserveAspectRatio="none">
+                    {/* Grid lines */}
+                    <g stroke="#1E293B" strokeWidth="0.5" strokeDasharray="3,3">
+                      <line x1="40" y1="0" x2="40" y2="180" />
+                      <line x1="80" y1="0" x2="80" y2="180" />
+                      <line x1="120" y1="0" x2="120" y2="180" />
+                      <line x1="160" y1="0" x2="160" y2="180" />
+                      <line x1="200" y1="0" x2="200" y2="180" />
+                      <line x1="240" y1="0" x2="240" y2="180" />
+                      <line x1="280" y1="0" x2="280" y2="180" />
+                      <line x1="0" y1="30" x2="320" y2="30" />
+                      <line x1="0" y1="60" x2="320" y2="60" />
+                      <line x1="0" y1="90" x2="320" y2="90" />
+                      <line x1="0" y1="120" x2="320" y2="120" />
+                      <line x1="0" y1="150" x2="320" y2="150" />
+                    </g>
 
-                  {
-    /* Route Paths */
-  }
-                  <path
-    d={`M ${startCoord.x} ${startCoord.y} L ${donorCoord.x} ${donorCoord.y} L ${ngoCoord.x} ${ngoCoord.y}`}
-    fill="none"
-    stroke="#475569"
-    strokeWidth="2.5"
-    strokeDasharray="4,4"
-  />
+                    {/* Route Paths */}
+                    <path
+                      d={`M ${startCoord.x} ${startCoord.y} L ${donorCoord.x} ${donorCoord.y} L ${ngoCoord.x} ${ngoCoord.y}`}
+                      fill="none"
+                      stroke="#475569"
+                      strokeWidth="2.5"
+                      strokeDasharray="4,4"
+                    />
 
-                  {
-    /* Active completed paths */
-  }
-                  {pickup.trackingStatus === "Travelling to Donor" && <line
-    x1={startCoord.x}
-    y1={startCoord.y}
-    x2={currentCoord.x}
-    y2={currentCoord.y}
-    stroke="#10B981"
-    strokeWidth="2.5"
-  />}
-
-                  {(pickup.trackingStatus === "Food Picked Up" || pickup.trackingStatus === "Travelling to NGO" || pickup.trackingStatus === "Delivered") && <>
+                    {/* Active completed paths */}
+                    {pickup.trackingStatus === "Travelling to Donor" && (
                       <line
-    x1={startCoord.x}
-    y1={startCoord.y}
-    x2={donorCoord.x}
-    y2={donorCoord.y}
-    stroke="#10B981"
-    strokeWidth="2.5"
-  />
-                      {pickup.trackingStatus === "Travelling to NGO" && <line
-    x1={donorCoord.x}
-    y1={donorCoord.y}
-    x2={currentCoord.x}
-    y2={currentCoord.y}
-    stroke="#3B82F6"
-    strokeWidth="2.5"
-  />}
-                      {pickup.trackingStatus === "Delivered" && <line
-    x1={donorCoord.x}
-    y1={donorCoord.y}
-    x2={ngoCoord.x}
-    y2={ngoCoord.y}
-    stroke="#3B82F6"
-    strokeWidth="2.5"
-  />}
-                    </>}
+                        x1={startCoord.x}
+                        y1={startCoord.y}
+                        x2={currentCoord.x}
+                        y2={currentCoord.y}
+                        stroke="#10B981"
+                        strokeWidth="2.5"
+                      />
+                    )}
 
-                  {
-    /* Base Station Marker */
-  }
-                  <circle cx={startCoord.x} cy={startCoord.y} r="5" fill="#64748B" />
+                    {(pickup.trackingStatus === "Food Picked Up" || pickup.trackingStatus === "Travelling to NGO" || pickup.trackingStatus === "Delivered") && (
+                      <>
+                        <line
+                          x1={startCoord.x}
+                          y1={startCoord.y}
+                          x2={donorCoord.x}
+                          y2={donorCoord.y}
+                          stroke="#10B981"
+                          strokeWidth="2.5"
+                        />
+                        {pickup.trackingStatus === "Travelling to NGO" && (
+                          <line
+                            x1={donorCoord.x}
+                            y1={donorCoord.y}
+                            x2={currentCoord.x}
+                            y2={currentCoord.y}
+                            stroke="#3B82F6"
+                            strokeWidth="2.5"
+                          />
+                        )}
+                        {pickup.trackingStatus === "Delivered" && (
+                          <line
+                            x1={donorCoord.x}
+                            y1={donorCoord.y}
+                            x2={ngoCoord.x}
+                            y2={ngoCoord.y}
+                            stroke="#3B82F6"
+                            strokeWidth="2.5"
+                          />
+                        )}
+                      </>
+                    )}
 
-                  {
-    /* Donor Marker */
-  }
-                  <g transform={`translate(${donorCoord.x}, ${donorCoord.y})`}>
-                    <circle cx="0" cy="0" r="6" fill="#10B981" className="animate-ping" />
-                    <circle cx="0" cy="0" r="5" fill="#059669" />
-                  </g>
+                    {/* Base Station Marker */}
+                    <circle cx={startCoord.x} cy={startCoord.y} r="5" fill="#64748B" />
 
-                  {
-    /* NGO Marker */
-  }
-                  <g transform={`translate(${ngoCoord.x}, ${ngoCoord.y})`}>
-                    <circle cx="0" cy="0" r="6" fill="#3B82F6" className="animate-ping" />
-                    <circle cx="0" cy="0" r="5" fill="#2563EB" />
-                  </g>
+                    {/* Donor Marker */}
+                    <g transform={`translate(${donorCoord.x}, ${donorCoord.y})`}>
+                      <circle cx="0" cy="0" r="6" fill="#10B981" className="animate-ping" />
+                      <circle cx="0" cy="0" r="5" fill="#059669" />
+                    </g>
 
-                  {
-    /* Courier Marker */
-  }
-                  <g transform={`translate(${currentCoord.x}, ${currentCoord.y})`}>
-                    <rect x="-4" y="-4" width="8" height="8" rx="2" fill="#E2E8F0" stroke="#EF4444" strokeWidth="2" />
-                  </g>
-                </svg>
+                    {/* NGO Marker */}
+                    <g transform={`translate(${ngoCoord.x}, ${ngoCoord.y})`}>
+                      <circle cx="0" cy="0" r="6" fill="#3B82F6" className="animate-ping" />
+                      <circle cx="0" cy="0" r="5" fill="#2563EB" />
+                    </g>
 
-                {
-    /* Floating Labels */
-  }
-                <div className="absolute left-3 top-3 bg-slate-900/85 border border-slate-800 text-[8px] font-mono font-bold text-slate-400 px-1.5 py-0.5 rounded">
-                  GPS BROADCAST TELEMETRY
+                    {/* Courier Marker */}
+                    <g transform={`translate(${currentCoord.x}, ${currentCoord.y})`}>
+                      <rect x="-4" y="-4" width="8" height="8" rx="2" fill="#E2E8F0" stroke="#EF4444" strokeWidth="2" />
+                    </g>
+                  </svg>
+
+                  {/* Floating Labels */}
+                  <div className="absolute left-3 top-3 bg-slate-900/85 border border-slate-800 text-[8px] font-mono font-bold text-slate-400 px-1.5 py-0.5 rounded">
+                    GPS BROADCAST TELEMETRY
+                  </div>
+                  <div className="absolute right-3 top-3 flex gap-1 text-[8.5px] font-mono font-bold">
+                    <span className="bg-emerald-950 border border-emerald-800 text-emerald-400 px-1.5 py-0.5 rounded">Donor</span>
+                    <span className="bg-blue-950 border border-blue-900 text-blue-400 px-1.5 py-0.5 rounded">NGO Shelter</span>
+                  </div>
+
+                  <div className="absolute bottom-3 left-3 bg-slate-950/90 border border-slate-800 text-[8.5px] font-mono px-2 py-0.5 rounded flex gap-2">
+                    <span className="text-slate-400">LAT: <span className="text-white font-extrabold">{pickup.volunteerLiveLat != null ? pickup.volunteerLiveLat.toFixed(5) : "Awaiting Signal"}</span></span>
+                    <span className="text-slate-400 font-mono">|</span>
+                    <span className="text-slate-400">LON: <span className="text-white font-extrabold">{pickup.volunteerLiveLon != null ? pickup.volunteerLiveLon.toFixed(5) : "Awaiting Signal"}</span></span>
+                  </div>
                 </div>
-                <div className="absolute right-3 top-3 flex gap-1 text-[8.5px] font-mono font-bold">
-                  <span className="bg-emerald-950 border border-emerald-800 text-emerald-400 px-1.5 py-0.5 rounded">Donor</span>
-                  <span className="bg-blue-950 border border-blue-900 text-blue-400 px-1.5 py-0.5 rounded">NGO Shelter</span>
+              ) : (
+                <div className="relative bg-slate-950 border border-slate-800/80 rounded-2xl overflow-hidden h-[180px] flex items-center justify-center p-6 text-center">
+                  <div className="space-y-1">
+                    <p className="text-xs font-bold text-slate-300">Transit Radar Standby</p>
+                    <p className="text-[10px] text-slate-500 max-w-xs">GPS corridor radar visual activates once courier GPS and delivery destination are registered.</p>
+                  </div>
                 </div>
-
-                <div className="absolute bottom-3 left-3 bg-slate-950/90 border border-slate-800 text-[8.5px] font-mono px-2 py-0.5 rounded flex gap-2">
-                  <span className="text-slate-400">LAT: <span className="text-white font-extrabold">{pickup.volunteerLiveLat != null ? pickup.volunteerLiveLat.toFixed(5) : "Awaiting Signal"}</span></span>
-                  <span className="text-slate-400 font-mono">|</span>
-                  <span className="text-slate-400">LON: <span className="text-white font-extrabold">{pickup.volunteerLiveLon != null ? pickup.volunteerLiveLon.toFixed(5) : "Awaiting Signal"}</span></span>
-                </div>
-              </div>
+              )}
 
               {
     /* Live metrics info */

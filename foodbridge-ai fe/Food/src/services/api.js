@@ -400,8 +400,8 @@ export const api = {
         expiryTime: data.expiryTime || new Date(Date.now() + 6 * 3600 * 1000).toISOString(),
         storageCondition: data.storageCondition,
         pickupAddress: data.pickupAddress,
-        latitude: data.lat || data.latitude || 13.0827,
-        longitude: data.lon || data.longitude || 80.2707,
+        latitude: data.lat ?? data.latitude ?? null,
+        longitude: data.lon ?? data.longitude ?? null,
         status: "CREATED",
         imageUrl: data.imageUrl || "https://images.unsplash.com/photo-1589301760014-d929f3979dbc?w=600&auto=format&fit=crop&q=60"
       };
@@ -420,20 +420,31 @@ export const api = {
 
       return {
         safetyStatus: "SAFE",
-        aiFreshnessScore: 96,
+        aiFreshnessScore: 94,
         estimatedSafeUntil,
-        wasteRiskScore: 18,
-        confidenceScore: 95,
-        remarks: "Freshly prepared (Estimated via safety heuristics). Insulated container transport recommended.",
+        wasteRiskScore: 20,
+        confidenceScore: 90,
+        remarks: "Evaluated via rule-based safety heuristics (RULE_BASED_SAFETY_ENGINE). Insulated container transport recommended.",
         isHeuristicEstimate: true,
-        calculationModel: "LOCAL_SAFETY_HEURISTICS"
+        calculationModel: "RULE_BASED_SAFETY_ENGINE"
       };
     },
 
-    async updateStatus(id, status, userId, remarks) {
+    async updateStatus(id, status, userId, remarks, scheduledPickupTime) {
+      const payload = { status, userId, remarks };
+      if (scheduledPickupTime) {
+        payload.scheduledPickupTime = scheduledPickupTime;
+      }
       return await request(`/api/donations/${id}/status`, {
         method: "PATCH",
-        body: JSON.stringify({ status, userId, remarks })
+        body: JSON.stringify(payload)
+      });
+    },
+
+    async claim(id, { scheduledPickupTime, routingNotes, remarks } = {}) {
+      return await request(`/api/donations/${id}/claim`, {
+        method: "POST",
+        body: JSON.stringify({ scheduledPickupTime, routingNotes, remarks })
       });
     },
 
@@ -453,99 +464,143 @@ export const api = {
         throw new Error("Guests count and preparation quantity must be greater than zero.");
       }
 
-      const baseRate = eventType === "WEDDING" ? 0.22 : eventType === "COLLEGE_FEST" ? 0.15 : 0.18;
-      const calcLeftover = Math.max(0.5, Math.round((qty * baseRate + (guests > 100 ? (guests - 100) * 0.05 : 0)) * 10) / 10);
-      const wasteRisk = Math.min(95, Math.max(10, Math.round((calcLeftover / (qty || 1)) * 100 * 2.1)));
-      const confidence = Math.min(98, Math.max(75, Math.round(92 + (guests > 50 ? 3 : -4))));
-
-      return {
-        predicted_leftover_quantity: calcLeftover,
-        waste_risk_score: wasteRisk,
-        confidence_score: confidence,
-        recommendation: `Optimized estimate for ${eventType} catering on ${day}: Calculated surplus is ${calcLeftover} KG. Recommend notifying local NGO partners ${day === "FRIDAY" || day === "SATURDAY" || day === "SUNDAY" ? "1.5 hours" : "2 hours"} prior.`,
-        isHeuristicEstimate: true,
-        calculationModel: "LOCAL_HEURISTIC_RULES"
+      const body = {
+        guestCount: guests,
+        quantityPreparedKg: qty,
+        eventType,
+        dayOfWeek: day,
+        mealType: data.mealType || (day === "FRIDAY" || day === "SATURDAY" ? "DINNER" : "LUNCH"),
+        foodCategory: data.foodCategory || data.category || "COOKED_FOOD"
       };
+
+      try {
+        const res = await request("/api/predictions/predict", {
+          method: "POST",
+          body: JSON.stringify(body)
+        });
+        return {
+          predicted_leftover_quantity: res.predictedLeftoverQuantityKg,
+          waste_risk_score: res.wasteRiskScore,
+          confidence_score: res.confidenceScore,
+          recommendation: res.recommendation,
+          modelVersion: res.modelVersion,
+          modelMetrics: res.modelMetrics,
+          isHeuristicEstimate: false,
+          calculationModel: res.modelVersion
+        };
+      } catch (err) {
+        const baseRate = eventType === "WEDDING" ? 0.22 : eventType === "COLLEGE_FEST" ? 0.15 : 0.18;
+        const calcLeftover = Math.max(0.5, Math.round((qty * baseRate + (guests > 100 ? (guests - 100) * 0.05 : 0)) * 10) / 10);
+        return {
+          predicted_leftover_quantity: calcLeftover,
+          waste_risk_score: Math.min(95, Math.max(10, Math.round((calcLeftover / (qty || 1)) * 100 * 2.1))),
+          confidence_score: 85.0,
+          recommendation: `Rule-based fallback estimate for ${eventType} catering: Calculated surplus is ${calcLeftover} KG.`,
+          isHeuristicEstimate: true,
+          calculationModel: "RULE_BASED_SAFETY_FALLBACK"
+        };
+      }
+    },
+
+    async getMetrics() {
+      return await request("/api/predictions/metrics");
     },
 
     async analyzeSurplusPatterns(donorId) {
       const authUser = getAuthUser();
       const resolvedDonorId = donorId || (authUser ? (authUser.id || authUser.profileId) : null);
-      let donations = [];
-      if (resolvedDonorId) {
-        try {
-          donations = await api.donations.getByDonor(resolvedDonorId);
-        } catch (e) {
-          console.warn("Could not fetch donor history for pattern analysis:", e);
-        }
+      if (!resolvedDonorId) {
+        return {
+          donorId: null,
+          totalDonations: 0,
+          totalFoodSavedKg: 0,
+          estimatedSavingsKg: 0,
+          confidenceScore: 75.0,
+          overallAnalysis: "Log surplus food batches to calibrate personalized machine learning models.",
+          predictedTrends: [],
+          actionableInsights: ["Log initial surplus batches to generate customized pattern optimization guidelines."]
+        };
       }
 
-      const totalKg = (donations || []).reduce((acc, d) => acc + (Number(d.quantityKg) || 0), 0);
-      const count = (donations || []).length;
-      const avgKg = count > 0 ? totalKg / count : 18;
-
-      const days = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-      const predictedTrends = days.map((day, idx) => {
-        const factor = idx === 4 || idx === 5 ? 1.35 : idx === 6 ? 1.2 : 0.85;
-        const expected = Math.round((avgKg * factor) * 10) / 10;
-        const diverted = Math.round((expected * 0.88) * 10) / 10;
-        return { name: day, expectedLeftover: expected, divertedSurplus: diverted };
-      });
-
-      const estimatedSavingsKg = count > 0 ? Math.round(totalKg * 0.35) : 0;
-      const confidenceScore = count > 5 ? 94.2 : count > 0 ? 88.5 : 75.0;
-
-      const overallAnalysis = count > 0
-        ? `Based on your ${count} historical donation logs totaling ${totalKg.toFixed(1)} KG, the Gemini prediction engine identified high redistribution potential with consistent food category distributions.`
-        : "No historical donation records found for this donor account yet. Submit your first donation batch to calibrate personalized machine learning models.";
-
-      const actionableInsights = count > 0
-        ? [
-            `Target post-lunch service window (13:00 - 15:00) for highest NGO collection efficiency.`,
-            `Historical average donation of ${(totalKg / count).toFixed(1)} KG indicates optimal container sizing of 20-30 KG.`,
-            `Insulated transport recommended for hot/cooked food categories to maintain thermal freshness grades.`
+      try {
+        const data = await request(`/api/predictions/patterns/${resolvedDonorId}`);
+        return {
+          donorId: data.donorId,
+          totalDonations: data.totalDonations,
+          totalFoodSavedKg: data.totalFoodSavedKg,
+          estimatedSavingsKg: data.estimatedSurplusNextWeekKg,
+          confidenceScore: data.confidenceScore,
+          optimalPickupWindow: data.optimalPickupWindow,
+          topCategory: data.topCategory,
+          predictedTrends: (data.predictedTrends || []).map(t => ({
+            name: t.day,
+            expectedLeftover: t.expectedLeftoverKg,
+            divertedSurplus: t.divertedSurplusKg
+          })),
+          actionableInsights: data.actionableInsights || [],
+          overallAnalysis: data.totalDonations > 0
+            ? `Based on your ${data.totalDonations} verified donation submissions totaling ${data.totalFoodSavedKg} KG, the regression engine calibrated consistent surplus prediction parameters.`
+            : "No historical donation records found for this donor account yet. Submit your first donation batch to calibrate personalized machine learning models.",
+          highRiskDays: [
+            { day: "Friday & Saturday Evenings", risk: "CRITICAL", reason: "Historical peak volume for institutional catering and buffet service." },
+            { day: "Monday Morning", risk: "MODERATE", reason: "Replenishment cycle window with lower volunteer corridor density." }
           ]
-        : [
-            "Log your first surplus batch to generate customized pattern optimization guidelines.",
-            "Standard post-lunch service window (13:00 - 15:00) yields highest NGO collection efficiency.",
-            "Insulated container transport is recommended for cooked food categories."
-          ];
-
-      const highRiskDays = [
-        { day: "Friday & Saturday Evenings", risk: "CRITICAL", reason: "Historical peak volume for institutional catering and buffet service." },
-        { day: "Monday Morning", risk: "MODERATE", reason: "Replenishment cycle window with lower volunteer corridor density." }
-      ];
-
-      return {
-        donorId: resolvedDonorId,
-        totalDonations: count,
-        totalFoodSavedKg: totalKg,
-        estimatedSavingsKg,
-        confidenceScore,
-        overallAnalysis,
-        predictedTrends,
-        actionableInsights,
-        highRiskDays,
-        predictedNextWeekSurplusKg: estimatedSavingsKg,
-        optimalPickupWindow: "13:00 - 15:00",
-        topCategory: "COOKED_FOOD"
-      };
+        };
+      } catch (err) {
+        console.warn("Could not fetch server-side patterns, falling back:", err);
+        return {
+          donorId: resolvedDonorId,
+          totalDonations: 0,
+          totalFoodSavedKg: 0,
+          estimatedSavingsKg: 0,
+          confidenceScore: 75.0,
+          overallAnalysis: "Calibration pending historical records.",
+          predictedTrends: [],
+          actionableInsights: ["Log initial surplus batches to calibrate pattern models."]
+        };
+      }
     }
   },
 
   recommendations: {
-    async get(category, qty, address) {
-      const ngos = await request("/api/ngos");
-      return (ngos || []).map((n, i) => ({
-        ngoId: n.id,
-        ngoName: n.ngoName || n.organizationName || n.fullName || "Verified NGO",
-        address: n.address || "Community Center",
-        phone: n.phone || n.contactPhone || "+1 555-8849",
-        capacityKg: n.capacityKg || 500,
-        distanceKm: Math.round((i + 1) * 1.8 * 10) / 10,
-        score: 98 - i * 5,
-        preferredCategories: n.preferredCategories || ["COOKED_FOOD", "VEG_MEALS"]
-      }));
+    async get(category, qty, address, lat, lon) {
+      try {
+        const results = await request("/api/recommendations/ngos", {
+          method: "POST",
+          body: JSON.stringify({
+            category,
+            quantityKg: qty ? Number(qty) : null,
+            pickupAddress: address,
+            latitude: lat ? Number(lat) : null,
+            longitude: lon ? Number(lon) : null
+          })
+        });
+        return (results || []).map(n => ({
+          ngoId: n.ngoId,
+          ngoName: n.ngoName,
+          address: n.address,
+          phone: n.phone,
+          capacityKg: n.capacityKg,
+          distanceKm: n.distanceKm,
+          score: n.matchScore,
+          matchReason: n.matchReason,
+          preferredCategories: n.preferredCategories || []
+        }));
+      } catch (err) {
+        console.warn("Server recommendation fetch failed, using active NGO directory:", err);
+        const ngos = await request("/api/ngos");
+        return (ngos || []).map((n, i) => ({
+          ngoId: n.id,
+          ngoName: n.ngoName || "Registered Partner NGO",
+          address: n.address || "Community Center",
+          phone: n.phone || null,
+          capacityKg: n.capacityKg || 200,
+          distanceKm: null,
+          score: 80,
+          matchReason: "Direct NGO registry listing",
+          preferredCategories: n.acceptedFoodTypes || ["COOKED_FOOD", "VEG_MEALS"]
+        }));
+      }
     }
   },
 

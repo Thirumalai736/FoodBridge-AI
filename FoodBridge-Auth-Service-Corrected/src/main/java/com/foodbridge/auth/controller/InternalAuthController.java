@@ -109,4 +109,44 @@ public class InternalAuthController {
                 "email", user.getEmail() != null ? user.getEmail() : ""
         ));
     }
+
+    @GetMapping("/users/role/{role}")
+    public ResponseEntity<?> getUsersByRole(
+            @RequestHeader(value = "X-Internal-Service-Key", required = false) String serviceKey,
+            @PathVariable String role) {
+
+        if (serviceKey == null || internalSecret == null ||
+                !java.security.MessageDigest.isEqual(
+                        serviceKey.getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                        internalSecret.getBytes(java.nio.charset.StandardCharsets.UTF_8))) {
+            return ResponseEntity.status(403).body(Map.of("error", "Unauthorized internal service call"));
+        }
+
+        String targetRole = role.trim().toUpperCase();
+        java.util.List<com.foodbridge.auth.dto.UserResponse> list = userRepository.findAll().stream()
+                .filter(u -> u.getRole() != null && targetRole.equalsIgnoreCase(u.getRole().name()))
+                .filter(u -> "ACTIVE".equalsIgnoreCase(u.getStatus()))
+                .map(com.foodbridge.auth.dto.UserResponse::from)
+                .toList();
+
+        return ResponseEntity.ok(list);
+    }
+
+    @GetMapping("/users/{id}")
+    public ResponseEntity<?> getUserProfile(
+            @RequestHeader(value = "X-Internal-Service-Key", required = false) String serviceKey,
+            @PathVariable Long id) {
+
+        if (serviceKey == null || internalSecret == null ||
+                !java.security.MessageDigest.isEqual(
+                        serviceKey.getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                        internalSecret.getBytes(java.nio.charset.StandardCharsets.UTF_8))) {
+            return ResponseEntity.status(403).body(Map.of("error", "Unauthorized internal service call"));
+        }
+
+        return userRepository.findById(id)
+                .map(com.foodbridge.auth.dto.UserResponse::from)
+                .map(ResponseEntity::ok)
+                .orElseGet(() -> ResponseEntity.notFound().build());
+    }
 }

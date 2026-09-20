@@ -4,15 +4,15 @@ export default function LiveTrackingTelemetryPanel({
   pickup,
   onUpdateTracking
 }) {
-  const donorLat = pickup.donorLat || 12.9716;
-  const donorLon = pickup.donorLon || 77.5946;
-  const ngoLat = pickup.ngoLat || 12.982;
-  const ngoLon = pickup.ngoLon || 77.61;
-  const startLat = pickup.startLat || donorLat - 0.0116;
-  const startLon = pickup.startLon || donorLon - 96e-4;
+  const donorLat = pickup.donorLat ?? null;
+  const donorLon = pickup.donorLon ?? null;
+  const ngoLat = pickup.ngoLat ?? null;
+  const ngoLon = pickup.ngoLon ?? null;
+  const startLat = pickup.startLat ?? donorLat;
+  const startLon = pickup.startLon ?? donorLon;
   const [currentStatus, setCurrentStatus] = useState("Assigned");
-  const [lat, setLat] = useState(pickup.volunteerLiveLat || startLat);
-  const [lon, setLon] = useState(pickup.volunteerLiveLon || startLon);
+  const [lat, setLat] = useState(pickup.volunteerLiveLat || startLat || 0);
+  const [lon, setLon] = useState(pickup.volunteerLiveLon || startLon || 0);
   const [speed, setSpeed] = useState(pickup.speed || 0);
   const [distanceRemaining, setDistanceRemaining] = useState(pickup.distanceRemaining || 0);
   const [eta, setEta] = useState(pickup.eta || "Calculating...");

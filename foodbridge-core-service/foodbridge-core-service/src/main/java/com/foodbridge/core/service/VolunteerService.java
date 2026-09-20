@@ -144,7 +144,7 @@ public class VolunteerService {
 
         DeliveryTracking tracking = deliveryTrackingRepository.findTopByDonationIdOrderByUpdatedAtDesc(donationId)
                 .orElseGet(() -> DeliveryTracking.builder()
-                        .id(System.currentTimeMillis())
+                        .id(com.foodbridge.core.util.IdGenerator.nextId())
                         .donationId(donationId)
                         .pickupId(assignmentOrDonationId)
                         .volunteerId(volUserId)

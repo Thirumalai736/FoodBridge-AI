@@ -82,7 +82,7 @@ public class ChatController {
         String replyText = aiService.generateChatbotResponse(messageStr);
 
         ChatMessage chatMsg = ChatMessage.builder()
-                .id(System.currentTimeMillis())
+                .id(com.foodbridge.core.util.IdGenerator.nextId())
                 .userId(userId)
                 .senderRole("USER")
                 .senderName("User")

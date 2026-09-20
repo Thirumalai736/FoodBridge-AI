@@ -56,11 +56,33 @@ public class AuthController {
 
     private String getClientIp(jakarta.servlet.http.HttpServletRequest request) {
         if (request == null) return "unknown";
+        String remoteAddr = request.getRemoteAddr() != null ? request.getRemoteAddr().trim() : "unknown";
         String xfHeader = request.getHeader("X-Forwarded-For");
         if (xfHeader == null || xfHeader.isBlank()) {
-            return request.getRemoteAddr() != null ? request.getRemoteAddr() : "unknown";
+            return sanitizeIp(remoteAddr);
         }
-        return xfHeader.split(",")[0].trim();
+        if (isTrustedProxy(remoteAddr)) {
+            String clientIp = xfHeader.split(",")[0].trim();
+            return sanitizeIp(clientIp);
+        }
+        return sanitizeIp(remoteAddr);
+    }
+
+    private static boolean isTrustedProxy(String ip) {
+        if (ip == null || ip.isBlank()) return false;
+        return ip.equals("127.0.0.1") || ip.equals("0:0:0:0:0:0:0:1") || ip.equals("::1")
+                || ip.startsWith("10.") || ip.startsWith("172.16.") || ip.startsWith("172.17.")
+                || ip.startsWith("172.18.") || ip.startsWith("172.19.") || ip.startsWith("172.20.")
+                || ip.startsWith("172.21.") || ip.startsWith("172.22.") || ip.startsWith("172.23.")
+                || ip.startsWith("172.24.") || ip.startsWith("172.25.") || ip.startsWith("172.26.")
+                || ip.startsWith("172.27.") || ip.startsWith("172.28.") || ip.startsWith("172.29.")
+                || ip.startsWith("172.30.") || ip.startsWith("172.31.") || ip.startsWith("192.168.");
+    }
+
+    private static String sanitizeIp(String ip) {
+        if (ip == null || ip.isBlank()) return "unknown";
+        String cleaned = ip.replaceAll("[^a-zA-Z0-9.:]", "");
+        return cleaned.isEmpty() ? "unknown" : (cleaned.length() > 64 ? cleaned.substring(0, 64) : cleaned);
     }
 
     private static String generateSecureOtp() {

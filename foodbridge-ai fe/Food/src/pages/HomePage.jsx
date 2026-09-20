@@ -46,20 +46,28 @@ export default function HomePage() {
       setLoading(false);
     });
   }, []);
-  const liveFeedLogs = [
-    { city: "Coimbatore", text: "150 meals of fresh buffet food logged at Royal Palace Hall.", status: "Donation Created", time: "Just now", badge: "bg-emerald-50 text-emerald-800 border-emerald-100" },
-    { city: "Coimbatore", text: "Annapoorna Foundation claimed the Royal Palace surplus lot.", status: "NGO Approved", time: "2 mins ago", badge: "bg-indigo-50 text-indigo-800 border-indigo-100" },
-    { city: "Tiruppur", text: "Volunteer driver Ramesh K. assigned to marriage hall route.", status: "Courier Dispatched", time: "5 mins ago", badge: "bg-amber-50 text-amber-800 border-amber-100" },
-    { city: "Bangalore", text: "Volunteer loaded 120 warm meals in insulated safety containers.", status: "Food Picked Up", time: "11 mins ago", badge: "bg-purple-50 text-purple-800 border-purple-100" },
-    { city: "Chennai", text: "250 warm servings distributed at Seva Shelter Depot.", status: "Delivery Confirmed", time: "18 mins ago", badge: "bg-emerald-50 text-emerald-800 border-emerald-100" },
-    { city: "Madurai", text: "90 portions logged by Apex Caterers passed pH and freshness check.", status: "Safety Passed", time: "25 mins ago", badge: "bg-emerald-50 text-emerald-800 border-emerald-100" }
+  const liveFeedLogs = latestDonations.length > 0 ? latestDonations.map((d) => ({
+    city: d.pickupAddress ? d.pickupAddress.split(",").slice(-1)[0].trim() : "Regional Hub",
+    text: `${d.quantityKg || 0} kg of ${d.foodName || "surplus food"} logged${d.category ? ` (${d.category.replace(/_/g, " ")})` : ""}.`,
+    status: d.status ? d.status.replace(/_/g, " ") : "Active Listing",
+    time: "Verified",
+    badge: d.status === "COMPLETED" || d.status === "DELIVERED" ? "bg-emerald-50 text-emerald-800 border-emerald-100" : "bg-indigo-50 text-indigo-800 border-indigo-100"
+  })) : [
+    {
+      city: "Dispatch Network",
+      text: "Platform active — newly logged surplus food batches will stream here in real time.",
+      status: "Standby",
+      time: "Live",
+      badge: "bg-emerald-50 text-emerald-800 border-emerald-100"
+    }
   ];
   useEffect(() => {
+    if (liveFeedLogs.length <= 1) return;
     const timer = setInterval(() => {
       setLiveFeedIndex((prev) => (prev + 1) % liveFeedLogs.length);
     }, 4500);
     return () => clearInterval(timer);
-  }, []);
+  }, [liveFeedLogs.length]);
   useEffect(() => {
     const hash = window.location.hash;
     if (hash) {
@@ -79,65 +87,65 @@ export default function HomePage() {
       x: "42%",
       y: "71%",
       activeMatches: 12,
-      donorName: "Grand Garden Palace",
-      ngoName: "Annapoorna Foundation",
+      donorName: "Banquet & Convention Centers",
+      ngoName: "Community Food Shelters",
       donorLoc: { x: "36%", y: "65%" },
       ngoLoc: { x: "48%", y: "78%" },
-      status: "3 Active Pickups",
-      donors: "Royal Banquet Hall, Residency Hotel",
-      ngos: "No Food Waste, Annapoorna Trust"
+      status: "Active Dispatch Corridor",
+      donors: "Event Venues, Hotel Kitchens",
+      ngos: "Verified Partner Shelters"
     },
     {
       name: "Tiruppur",
       x: "49%",
       y: "67%",
       activeMatches: 8,
-      donorName: "Sridevi Wedding Hall",
-      ngoName: "Pasi Illa Tiruppur Shelter",
+      donorName: "Textile Hub Canteens",
+      ngoName: "Local Community Depots",
       donorLoc: { x: "44%", y: "59%" },
       ngoLoc: { x: "55%", y: "72%" },
-      status: "In Transit",
-      donors: "Classic Hall, Eashwar Catering",
-      ngos: "Pasi Illa Depot, Lions Feed"
+      status: "Active Dispatch Corridor",
+      donors: "Industrial Canteens, Halls",
+      ngos: "Regional Food Aid Depots"
     },
     {
       name: "Erode",
       x: "56%",
       y: "59%",
       activeMatches: 6,
-      donorName: "Apex Catering Hub",
-      ngoName: "Helping Hearts Depot",
+      donorName: "Catering Providers",
+      ngoName: "Welfare Home Depots",
       donorLoc: { x: "51%", y: "52%" },
       ngoLoc: { x: "61%", y: "65%" },
-      status: "Standby Dispatch",
-      donors: "Apex Caterers, Erode Residency",
-      ngos: "Helping Hearts, Karuna Team"
+      status: "Active Dispatch Corridor",
+      donors: "Catering Centers, Banquets",
+      ngos: "Accredited Welfare Homes"
     },
     {
       name: "Chennai",
       x: "81%",
       y: "49%",
       activeMatches: 24,
-      donorName: "Le Royal Banquet",
-      ngoName: "Chennai Angels Shelter",
+      donorName: "Metropolitan Banquets",
+      ngoName: "Metro Relief Centers",
       donorLoc: { x: "74%", y: "41%" },
       ngoLoc: { x: "85%", y: "56%" },
-      status: "High Demand Fleet",
-      donors: "Le Royal Buffet, Meadows Resort",
-      ngos: "Seva Food Bank, Chennai Angels"
+      status: "High Density Network",
+      donors: "Hotels, Convention Halls",
+      ngos: "Verified Food Banks"
     },
     {
       name: "Bangalore",
       x: "34%",
       y: "38%",
       activeMatches: 19,
-      donorName: "Aloft Event Garden",
-      ngoName: "Robin Hood Bangalore Depot",
+      donorName: "Corporate & Event Venues",
+      ngoName: "Urban Shelter Kitchens",
       donorLoc: { x: "28%", y: "30%" },
       ngoLoc: { x: "39%", y: "45%" },
-      status: "4 Deliveries Complete",
-      donors: "Aloft Convention, Elite Caterers",
-      ngos: "Robin Hood Army, Akshaya Patra"
+      status: "Active Dispatch Corridor",
+      donors: "Convention Centers, Caterers",
+      ngos: "Shelter & Distribution Kitchens"
     }
   ];
   const faqs = [
@@ -1020,20 +1028,15 @@ export default function HomePage() {
               </div>
 
               {
-    /* Success Story Spotlight */
+    /* Community Mission Spotlight */
   }
               <div className="bg-gradient-to-r from-emerald-50 to-blue-50 border border-emerald-100 rounded-3xl p-6 flex gap-4 items-center">
-                <div className="w-12 h-12 rounded-full overflow-hidden shrink-0 border-2 border-white shadow-sm">
-                  <img
-    src="https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=150&q=80"
-    alt="Volunteer success story portrait"
-    className="w-full h-full object-cover"
-    referrerPolicy="no-referrer"
-  />
+                <div className="w-12 h-12 rounded-full bg-emerald-100 flex items-center justify-center shrink-0 border border-emerald-200">
+                  <Heart className="w-6 h-6 text-emerald-600" />
                 </div>
                 <div className="text-xs">
-                  <p className="font-bold text-slate-800">"Redistributing 50+ fresh meals after local banquets is incredibly simple. The app routes are perfect and the look of gratitude on children's faces is unmatched."</p>
-                  <p className="text-emerald-700 font-extrabold mt-1 font-mono uppercase text-[9px]">— Priyal Sharma, Bangalore Chapter</p>
+                  <p className="font-bold text-slate-800">Community dispatch coordinates registered volunteers to claim nearby routes, view verified food hygiene checkpoints, and securely transport meals directly to recipient shelters.</p>
+                  <p className="text-emerald-700 font-extrabold mt-1 font-mono uppercase text-[9px]">— Verified Volunteer Network Protocol</p>
                 </div>
               </div>
 
@@ -1045,77 +1048,68 @@ export default function HomePage() {
       </section>
 
       {
-    /* TESTIMONIALS SECTION - Elegant Success Stories */
+    /* PLATFORM OPERATIONAL STANDARDS & VERIFICATION */
   }
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-20 lg:py-24" id="testimonials">
         <div className="text-center max-w-2xl mx-auto space-y-2.5 mb-16">
-          <span className="text-xs bg-orange-100 text-[#F59E0B] border border-orange-200 px-3 py-1 rounded-full font-bold uppercase tracking-wider font-display">
-            Human Success Stories
+          <span className="text-xs bg-emerald-100 text-emerald-800 border border-emerald-200 px-3 py-1 rounded-full font-bold uppercase tracking-wider font-display">
+            Operational Standards
           </span>
           <h2 className="text-3xl md:text-4xl font-black text-slate-900 tracking-tight font-display">
-            On-The-Ground Experiences
+            Quality Assurance & Verification
           </h2>
           <p className="text-slate-500 text-sm">
-            Read validated feedback from hotel operators, verified shelter directors, and student couriers.
+            Strict operational protocols ensure safe, traceable, and rapid surplus food redistribution.
           </p>
         </div>
 
         {
-    /* Testimonials Grid */
+    /* Standards Grid */
   }
         <div className="grid md:grid-cols-3 gap-6">
           
           <div className="bg-white border border-slate-200 rounded-2xl p-6.5 flex flex-col justify-between shadow-2xs hover:shadow-xs transition-all">
             <div className="space-y-4">
-              <div className="flex text-amber-500 space-x-0.5">
-                {[...Array(5)].map((_, i) => <Star key={i} className="w-4 h-4 fill-current" />)}
+              <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center font-bold">
+                <ShieldCheck className="w-5 h-5" />
               </div>
-              <p className="text-xs text-slate-600 italic leading-relaxed font-normal">
-                "We had 120 KG of premium wedding feast leftovers. Rather than discarding it as biological waste, we signed our safety checklist and local courier Rajesh transported the meals to two municipal shelters under 30 minutes."
+              <h3 className="font-black text-slate-900 text-sm uppercase tracking-wide">Hygiene & Safety Stamping</h3>
+              <p className="text-xs text-slate-600 leading-relaxed font-normal">
+                Every food batch requires documented packaging condition, preparation timestamp, and temperature preservation checks (&gt;60°C for hot food, &lt;5°C for chilled food) before dispatch.
               </p>
             </div>
-            <div className="flex items-center gap-3 pt-5 mt-5 border-t border-slate-100">
-              <div className="w-9 h-9 rounded-full bg-[#22C55E]/10 flex items-center justify-center font-bold text-xs text-[#16A34A]">SC</div>
-              <div>
-                <h4 className="font-extrabold text-slate-800 text-[11px] uppercase tracking-wide">Saurabh Caterers</h4>
-                <p className="text-[10px] text-slate-450">Tamil Nadu Wedding Planners</p>
-              </div>
+            <div className="pt-5 mt-5 border-t border-slate-100 text-[10px] font-mono text-emerald-700 font-bold uppercase">
+              Standard: ISO / FSSAI Guidelines
             </div>
           </div>
 
           <div className="bg-white border border-slate-200 rounded-2xl p-6.5 flex flex-col justify-between shadow-2xs hover:shadow-xs transition-all">
             <div className="space-y-4">
-              <div className="flex text-amber-500 space-x-0.5">
-                {[...Array(5)].map((_, i) => <Star key={i} className="w-4 h-4 fill-current" />)}
+              <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center font-bold">
+                <Building className="w-5 h-5" />
               </div>
-              <p className="text-xs text-slate-600 italic leading-relaxed font-normal">
-                "Finding fresh, quality proteins and carbohydrates daily for our elderly home was a logistical struggle. Now, FoodBridge coordinates safe deliveries with exact temperature stamps. It is completely safe and fully verified."
+              <h3 className="font-black text-slate-900 text-sm uppercase tracking-wide">Verified NGO Matching</h3>
+              <p className="text-xs text-slate-600 leading-relaxed font-normal">
+                Automated matching algorithms connect surplus batches with accredited shelters based on actual storage capacity, dietary category alignment, and travel proximity.
               </p>
             </div>
-            <div className="flex items-center gap-3 pt-5 mt-5 border-t border-slate-100">
-              <div className="w-9 h-9 rounded-full bg-[#2563EB]/10 flex items-center justify-center font-bold text-xs text-[#2563EB]">AH</div>
-              <div>
-                <h4 className="font-extrabold text-slate-800 text-[11px] uppercase tracking-wide">Anbagam Home Depot</h4>
-                <p className="text-[10px] text-slate-450">Verified NGO Partner, Chennai</p>
-              </div>
+            <div className="pt-5 mt-5 border-t border-slate-100 text-[10px] font-mono text-blue-700 font-bold uppercase">
+              Matching: Capacity & Proximity
             </div>
           </div>
 
           <div className="bg-white border border-slate-200 rounded-2xl p-6.5 flex flex-col justify-between shadow-2xs hover:shadow-xs transition-all">
             <div className="space-y-4">
-              <div className="flex text-amber-500 space-x-0.5">
-                {[...Array(5)].map((_, i) => <Star key={i} className="w-4 h-4 fill-current" />)}
+              <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center font-bold">
+                <Truck className="w-5 h-5" />
               </div>
-              <p className="text-xs text-slate-600 italic leading-relaxed font-normal">
-                "As a college student, I wanted to contribute on weekends. The FoodBridge dispatch alert sends me localized pickup notifications with detailed route guidelines. Delivering hot food to children's shelters is incredibly rewarding."
+              <h3 className="font-black text-slate-900 text-sm uppercase tracking-wide">Traceable Ground Logistics</h3>
+              <p className="text-xs text-slate-600 leading-relaxed font-normal">
+                Volunteers and couriers use real-time GPS routing, insulated thermal transport containers, and digital arrival confirmation to preserve freshness throughout transit.
               </p>
             </div>
-            <div className="flex items-center gap-3 pt-5 mt-5 border-t border-slate-100">
-              <div className="w-9 h-9 rounded-full bg-amber-500/10 flex items-center justify-center font-bold text-xs text-[#F59E0B]">VK</div>
-              <div>
-                <h4 className="font-extrabold text-slate-800 text-[11px] uppercase tracking-wide">Vignesh Karthik</h4>
-                <p className="text-[10px] text-slate-450">Active Student Courier, Coimbatore</p>
-              </div>
+            <div className="pt-5 mt-5 border-t border-slate-100 text-[10px] font-mono text-amber-700 font-bold uppercase">
+              Logistics: Geofence Verified Handover
             </div>
           </div>
 

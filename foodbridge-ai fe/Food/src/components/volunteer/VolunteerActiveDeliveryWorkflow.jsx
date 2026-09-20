@@ -27,14 +27,16 @@ export default function VolunteerActiveDeliveryWorkflow({
   onRefresh,
   setFeedback
 }) {
-  const donorLat = pickup.donorLat || 12.9716;
-  const donorLon = pickup.donorLon || 77.5946;
-  const ngoLat = pickup.ngoLat || 12.982;
-  const ngoLon = pickup.ngoLon || 77.61;
-  const defaultStartLat = pickup.startLat || donorLat - 8e-3;
-  const defaultStartLon = pickup.startLon || donorLon - 6e-3;
-  const [liveLat, setLiveLat] = useState(pickup.volunteerLiveLat || defaultStartLat);
-  const [liveLon, setLiveLon] = useState(pickup.volunteerLiveLon || defaultStartLon);
+  const donorLat = pickup.donorLat ?? null;
+  const donorLon = pickup.donorLon ?? null;
+  const ngoLat = pickup.ngoLat ?? null;
+  const ngoLon = pickup.ngoLon ?? null;
+  const hasDonorCoords = donorLat != null && donorLon != null;
+  const hasNgoCoords = ngoLat != null && ngoLon != null;
+  const [liveLat, setLiveLat] = useState(pickup.volunteerLiveLat ?? null);
+  const [liveLon, setLiveLon] = useState(pickup.volunteerLiveLon ?? null);
+  const [manualArrivalCheckedIn, setManualArrivalCheckedIn] = useState(false);
+  const [manualNgoArrivalCheckedIn, setManualNgoArrivalCheckedIn] = useState(false);
   const [geoPermissionState, setGeoPermissionState] = useState("prompt");
   const [speed, setSpeed] = useState(pickup.speed || 0);
 
@@ -61,12 +63,13 @@ export default function VolunteerActiveDeliveryWorkflow({
   const targetLat = isPickedUp ? ngoLat : donorLat;
   const targetLon = isPickedUp ? ngoLon : donorLon;
   const targetName = isPickedUp ? pickup.ngoName || "NGO Recipient Shelter" : "Donor Food Collection Site";
-  const distToTargetKm = calculateDistanceKm(liveLat, liveLon, targetLat, targetLon);
-  const isInsideGeofence = distToTargetKm <= 0.05;
-  const distToDonorKm = calculateDistanceKm(liveLat, liveLon, donorLat, donorLon);
-  const isInsideDonorGeofence = distToDonorKm <= 0.05;
-  const distToNgoKm = calculateDistanceKm(liveLat, liveLon, ngoLat, ngoLon);
-  const isInsideNgoGeofence = distToNgoKm <= 0.05;
+  const hasTargetCoords = targetLat != null && targetLon != null && liveLat != null && liveLon != null;
+  const distToTargetKm = hasTargetCoords ? calculateDistanceKm(liveLat, liveLon, targetLat, targetLon) : null;
+  const distToDonorKm = (liveLat != null && liveLon != null && hasDonorCoords) ? calculateDistanceKm(liveLat, liveLon, donorLat, donorLon) : null;
+  const isInsideDonorGeofence = manualArrivalCheckedIn || (distToDonorKm != null && distToDonorKm <= 0.05);
+  const distToNgoKm = (liveLat != null && liveLon != null && hasNgoCoords) ? calculateDistanceKm(liveLat, liveLon, ngoLat, ngoLon) : null;
+  const isInsideNgoGeofence = manualNgoArrivalCheckedIn || (distToNgoKm != null && distToNgoKm <= 0.05);
+  const isInsideGeofence = isPickedUp ? isInsideNgoGeofence : isInsideDonorGeofence;
   const [inspectionReport, setInspectionReport] = useState(null);
   const [showInspectionModal, setShowInspectionModal] = useState(false);
   const [submittingInspection, setSubmittingInspection] = useState(false);
@@ -104,15 +107,17 @@ export default function VolunteerActiveDeliveryWorkflow({
     }
   }, [isInsideDonorGeofence, inspectionReport, isPickedUp]);
   useEffect(() => {
+    if (liveLat == null || liveLon == null) return;
     const interval = setInterval(() => {
-      const etaMins = Math.max(1, Math.round(distToTargetKm / (speed || 30) * 60));
-      const etaText = distToTargetKm > 0.05 ? `${etaMins} mins` : "Arrived at Geofence";
+      const dist = distToTargetKm != null ? distToTargetKm : 0;
+      const etaMins = Math.max(1, Math.round(dist / (speed || 30) * 60));
+      const etaText = dist > 0.05 ? `${etaMins} mins` : "Arrived at Geofence";
       api.pickups.updateTracking(pickup.id, {
         latitude: liveLat,
         longitude: liveLon,
         trackingStatus: isPickedUp ? "EN_ROUTE_TO_NGO" : "EN_ROUTE_TO_DONOR",
         speed,
-        distanceRemaining: distToTargetKm,
+        distanceRemaining: dist,
         eta: etaText
       }).catch((e) => console.warn("Telemetry update issue:", e));
     }, 5e3);
@@ -131,10 +136,17 @@ export default function VolunteerActiveDeliveryWorkflow({
       leafletMapRef.current.remove();
       leafletMapRef.current = null;
     }
+    const validCoords = [];
+    if (donorLat != null && donorLon != null) validCoords.push([donorLat, donorLon]);
+    if (ngoLat != null && ngoLon != null) validCoords.push([ngoLat, ngoLon]);
+    if (liveLat != null && liveLon != null) validCoords.push([liveLat, liveLon]);
+    if (validCoords.length === 0) return;
+
+    const initialCenter = (liveLat != null && liveLon != null) ? [liveLat, liveLon] : validCoords[0];
     const map = L.map(mapContainerRef.current, {
       zoomControl: true,
       scrollWheelZoom: false
-    }).setView([liveLat, liveLon], 14);
+    }).setView(initialCenter, 14);
     leafletMapRef.current = map;
     L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
       attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
@@ -152,47 +164,51 @@ export default function VolunteerActiveDeliveryWorkflow({
         iconAnchor: [17, 17]
       });
     };
-    L.marker([donorLat, donorLon], { icon: createMarkerIcon("#ef4444", "\u{1F4CD}") }).addTo(map).bindPopup("<b>Donor Location</b><br/>" + (pickup.routingNotes || "Collection Site"));
-    L.marker([ngoLat, ngoLon], { icon: createMarkerIcon("#6366f1", "\u{1F3E2}") }).addTo(map).bindPopup("<b>NGO Shelter</b><br/>" + (pickup.ngoName || "Recipient Depot"));
-    const volIcon = L.divIcon({
-      html: `
-        <div style="background-color:#10b981; width:38px; height:38px; border-radius:50%; border:3px solid white; display:flex; align-items:center; justify-content:center; color:white; font-weight:900; font-size:16px; box-shadow:0 0 15px #10b981; animation: pulse 1.5s infinite;">
-          \u{1F6F5}
-        </div>
-      `,
-      className: "volunteer-live-marker",
-      iconSize: [38, 38],
-      iconAnchor: [19, 19]
-    });
-    const volMarker = L.marker([liveLat, liveLon], { icon: volIcon }).addTo(map).bindPopup("<b>You (Courier)</b>");
-    volunteerMarkerRef.current = volMarker;
-    const points = [
-      [liveLat, liveLon],
-      [targetLat, targetLon]
-    ];
-    L.polyline(points, { color: "#10b981", weight: 4, dashArray: "6,6" }).addTo(map);
-    const bounds = L.latLngBounds([
-      [donorLat, donorLon],
-      [ngoLat, ngoLon],
-      [liveLat, liveLon]
-    ]);
-    map.fitBounds(bounds, { padding: [30, 30] });
-  }, [liveLat, liveLon, targetLat, targetLon]);
-  const simulateAdvanceToDonor = () => {
-    setLiveLat(donorLat - 2e-4);
-    setLiveLon(donorLon - 2e-4);
+    if (donorLat != null && donorLon != null) {
+      L.marker([donorLat, donorLon], { icon: createMarkerIcon("#ef4444", "\u{1F4CD}") }).addTo(map).bindPopup("<b>Donor Location</b><br/>" + (pickup.routingNotes || "Collection Site"));
+    }
+    if (ngoLat != null && ngoLon != null) {
+      L.marker([ngoLat, ngoLon], { icon: createMarkerIcon("#6366f1", "\u{1F3E2}") }).addTo(map).bindPopup("<b>NGO Shelter</b><br/>" + (pickup.ngoName || "Recipient Depot"));
+    }
+    if (liveLat != null && liveLon != null) {
+      const volIcon = L.divIcon({
+        html: `
+          <div style="background-color:#10b981; width:38px; height:38px; border-radius:50%; border:3px solid white; display:flex; align-items:center; justify-content:center; color:white; font-weight:900; font-size:16px; box-shadow:0 0 15px #10b981; animation: pulse 1.5s infinite;">
+            \u{1F6F5}
+          </div>
+        `,
+        className: "volunteer-live-marker",
+        iconSize: [38, 38],
+        iconAnchor: [19, 19]
+      });
+      const volMarker = L.marker([liveLat, liveLon], { icon: volIcon }).addTo(map).bindPopup("<b>You (Courier)</b>");
+      volunteerMarkerRef.current = volMarker;
+    }
+    if (liveLat != null && liveLon != null && targetLat != null && targetLon != null) {
+      const points = [
+        [liveLat, liveLon],
+        [targetLat, targetLon]
+      ];
+      L.polyline(points, { color: "#10b981", weight: 4, dashArray: "6,6" }).addTo(map);
+    }
+    if (validCoords.length > 1) {
+      const bounds = L.latLngBounds(validCoords);
+      map.fitBounds(bounds, { padding: [30, 30] });
+    }
+  }, [liveLat, liveLon, targetLat, targetLon, donorLat, donorLon, ngoLat, ngoLon]);
+  const handleManualCheckInDonor = () => {
+    setManualArrivalCheckedIn(true);
     setFeedback({
       type: "success",
-      message: "\u{1F6F5} Location updated: Moved inside Donor Geofence (40m from donor)! Inspection Form unlocked."
+      message: "✓ Manual On-Site Arrival Confirmed at Donor Site. Food Inspection Form is unlocked."
     });
     setTimeout(() => setFeedback(null), 3500);
   };
-  const simulateAdvanceToNgo = () => {
-    setLiveLat(ngoLat - 2e-4);
-    setLiveLon(ngoLon - 2e-4);
+  const handleManualCheckInNgo = () => {
+    setManualNgoArrivalCheckedIn(true);
     setFeedback({
       type: "success",
-      message: "\u{1F6F5} Location updated: Moved inside NGO Geofence (40m from NGO)! Complete Delivery unlocked."
+      message: "✓ Manual On-Site Arrival Confirmed at NGO Shelter. Delivery confirmation unlocked."
     });
     setTimeout(() => setFeedback(null), 3500);
   };
@@ -237,8 +253,6 @@ export default function VolunteerActiveDeliveryWorkflow({
         type: "success",
         message: "\u{1F4E6} Food Pickup Confirmed! Navigation route auto-switched to NGO shelter."
       });
-      setLiveLat(donorLat + (ngoLat - donorLat) * 0.3);
-      setLiveLon(donorLon + (ngoLon - donorLon) * 0.3);
       onRefresh();
       setTimeout(() => setFeedback(null), 4e3);
     } catch (e) {
@@ -363,7 +377,15 @@ export default function VolunteerActiveDeliveryWorkflow({
           </div>
 
           <div className="relative rounded-2xl overflow-hidden border border-slate-800 h-[300px] shadow-inner bg-slate-950">
-            <div ref={mapContainerRef} className="w-full h-full" id="volunteer-workflow-leaflet-map" />
+            {hasDonorCoords || hasNgoCoords || (liveLat != null && liveLon != null) ? (
+              <div ref={mapContainerRef} className="w-full h-full" id="volunteer-workflow-leaflet-map" />
+            ) : (
+              <div className="flex flex-col items-center justify-center h-full p-6 text-center text-slate-400 space-y-2">
+                <MapPin className="w-8 h-8 text-slate-600 animate-pulse" />
+                <p className="text-xs font-bold text-slate-300">Location Coordinates Pending</p>
+                <p className="text-[11px] text-slate-500 max-w-xs">GPS corridor radar activates once device geolocation or route coordinates are available.</p>
+              </div>
+            )}
           </div>
         </div>
 
@@ -384,7 +406,9 @@ export default function VolunteerActiveDeliveryWorkflow({
 
               <div className="p-3 bg-slate-900 rounded-xl border border-slate-800 space-y-0.5">
                 <span className="text-[9px] text-slate-500 font-bold uppercase block">Distance to Target</span>
-                <span className="font-black text-amber-400 text-base font-mono">{distToTargetKm} km</span>
+                <span className="font-black text-amber-400 text-base font-mono">
+                  {distToTargetKm != null ? `${distToTargetKm} km` : "Awaiting GPS"}
+                </span>
               </div>
             </div>
 
@@ -397,35 +421,51 @@ export default function VolunteerActiveDeliveryWorkflow({
                   {isInsideGeofence ? <Unlock className="w-4 h-4 text-emerald-400" /> : <Lock className="w-4 h-4 text-amber-400" />}
                   50m Geofence Status
                 </span>
-                <span className={`px-2 py-0.5 rounded text-[9px] ${isInsideGeofence ? "bg-emerald-500 text-slate-950" : "bg-amber-500/20 text-amber-400"}`}>
-                  {isInsideGeofence ? "INSIDE GEOFENCE (<= 50m)" : "OUTSIDE (LOCKED)"}
+                <span className={`px-2 py-0.5 rounded text-[9px] ${isInsideGeofence ? "bg-emerald-500 text-slate-950 font-bold" : "bg-amber-500/20 text-amber-400"}`}>
+                  {isInsideGeofence ? "ARRIVED / UNLOCKED" : "OUTSIDE (LOCKED)"}
                 </span>
               </div>
 
               <p className="text-[11px] text-slate-400 leading-normal">
-                {!isPickedUp ? isInsideDonorGeofence ? "\u{1F4CD} Inside 50m Donor Geofence! Food Inspection Form unlocked." : `Distance to donor: ${(distToDonorKm * 1e3).toFixed(0)}m. Reach within 50m to unlock Inspection Form.` : isInsideNgoGeofence ? "\u{1F3E2} Inside 50m NGO Geofence! Complete Delivery unlocked." : `Distance to NGO: ${(distToNgoKm * 1e3).toFixed(0)}m. Reach within 50m to complete delivery.`}
+                {!isPickedUp
+                  ? isInsideDonorGeofence
+                    ? "✓ Confirmed at Donor Site. Food Inspection Form unlocked."
+                    : distToDonorKm != null
+                      ? `Distance to donor: ${(distToDonorKm * 1e3).toFixed(0)}m. Reach within 50m or use manual check-in.`
+                      : "Awaiting donor coordinates or GPS lock. You can confirm arrival using the manual check-in button below."
+                  : isInsideNgoGeofence
+                    ? "✓ Confirmed at NGO Shelter. Complete Delivery unlocked."
+                    : distToNgoKm != null
+                      ? `Distance to NGO: ${(distToNgoKm * 1e3).toFixed(0)}m. Reach within 50m or use manual check-in.`
+                      : "Awaiting NGO coordinates or GPS lock. You can confirm arrival using the manual check-in button below."}
               </p>
             </div>
           </div>
 
           {
-    /* Quick Simulation controls */
+    /* Manual Arrival Check-in (when GPS geofence is unavailable or inaccurate) */
   }
           <div className="pt-2 border-t border-slate-800 space-y-2">
-            <span className="text-[9px] font-bold text-slate-500 uppercase tracking-wider block">Simulator Controls</span>
-            {!isPickedUp ? <button
-    onClick={simulateAdvanceToDonor}
-    className="w-full bg-slate-800 hover:bg-slate-700 text-emerald-400 text-xs font-bold py-2 rounded-xl border border-slate-700 transition-all flex items-center justify-center gap-1.5 cursor-pointer"
-    id="simulate-advance-donor-btn"
-  >
-                <Play className="w-3.5 h-3.5" /> Advance inside Donor Geofence (40m)
-              </button> : <button
-    onClick={simulateAdvanceToNgo}
-    className="w-full bg-slate-800 hover:bg-slate-700 text-indigo-300 text-xs font-bold py-2 rounded-xl border border-slate-700 transition-all flex items-center justify-center gap-1.5 cursor-pointer"
-    id="simulate-advance-ngo-btn"
-  >
-                <Play className="w-3.5 h-3.5" /> Advance inside NGO Geofence (40m)
-              </button>}
+            <span className="text-[9px] font-bold text-slate-500 uppercase tracking-wider block">Arrival Verification</span>
+            {!isPickedUp ? (
+              <button
+                onClick={handleManualCheckInDonor}
+                disabled={isInsideDonorGeofence}
+                className={`w-full text-xs font-bold py-2 rounded-xl border transition-all flex items-center justify-center gap-1.5 cursor-pointer ${isInsideDonorGeofence ? "bg-emerald-950/40 text-emerald-400 border-emerald-800" : "bg-slate-800 hover:bg-slate-700 text-emerald-400 border-slate-700"}`}
+                id="manual-checkin-donor-btn"
+              >
+                <CheckCircle className="w-3.5 h-3.5" /> {isInsideDonorGeofence ? "Arrived at Donor Site (Verified)" : "Confirm On-Site Arrival at Donor"}
+              </button>
+            ) : (
+              <button
+                onClick={handleManualCheckInNgo}
+                disabled={isInsideNgoGeofence}
+                className={`w-full text-xs font-bold py-2 rounded-xl border transition-all flex items-center justify-center gap-1.5 cursor-pointer ${isInsideNgoGeofence ? "bg-emerald-950/40 text-emerald-400 border-emerald-800" : "bg-slate-800 hover:bg-slate-700 text-indigo-300 border-slate-700"}`}
+                id="manual-checkin-ngo-btn"
+              >
+                <CheckCircle className="w-3.5 h-3.5" /> {isInsideNgoGeofence ? "Arrived at NGO Shelter (Verified)" : "Confirm On-Site Arrival at NGO"}
+              </button>
+            )}
           </div>
         </div>
 
@@ -468,10 +508,10 @@ export default function VolunteerActiveDeliveryWorkflow({
                   </div>
                 </div>
                 <button
-    onClick={simulateAdvanceToDonor}
-    className="bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs uppercase tracking-wider px-4 py-2 rounded-xl transition-all cursor-pointer shrink-0 shadow-sm"
-  >
-                  Simulate Geofence Arrival
+                  onClick={handleManualCheckInDonor}
+                  className="bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs uppercase tracking-wider px-4 py-2 rounded-xl transition-all cursor-pointer shrink-0 shadow-sm"
+                >
+                  Manual Arrival Check-In
                 </button>
               </div>}
 
@@ -575,10 +615,10 @@ export default function VolunteerActiveDeliveryWorkflow({
                   </div>
                 </div>
                 <button
-    onClick={simulateAdvanceToNgo}
-    className="bg-indigo-600 hover:bg-indigo-500 text-white font-black text-xs uppercase tracking-wider px-4 py-2 rounded-xl transition-all cursor-pointer shrink-0 shadow-sm"
-  >
-                  Simulate NGO Geofence Arrival
+                  onClick={handleManualCheckInNgo}
+                  className="bg-indigo-600 hover:bg-indigo-500 text-white font-black text-xs uppercase tracking-wider px-4 py-2 rounded-xl transition-all cursor-pointer shrink-0 shadow-sm"
+                >
+                  Manual Arrival Check-In
                 </button>
               </div> : <div className="p-5 bg-emerald-950/60 border border-emerald-500/40 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div className="flex items-center gap-3">

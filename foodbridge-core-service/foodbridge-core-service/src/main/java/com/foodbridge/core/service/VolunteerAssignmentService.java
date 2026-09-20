@@ -67,8 +67,7 @@ public class VolunteerAssignmentService {
     }
 
     private long generateUniqueId() {
-        long id = UUID.randomUUID().getMostSignificantBits() & Long.MAX_VALUE;
-        return id == 0 ? System.currentTimeMillis() : id;
+        return com.foodbridge.core.util.IdGenerator.nextId();
     }
 
     private boolean hasActiveDelivery(Volunteer v) {

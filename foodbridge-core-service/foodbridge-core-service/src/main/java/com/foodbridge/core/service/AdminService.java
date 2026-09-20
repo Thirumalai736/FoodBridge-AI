@@ -89,7 +89,7 @@ public class AdminService {
 
     public void logAction(Long userId, String action, String details) {
         AuditLog auditLog = AuditLog.builder()
-                .id(System.currentTimeMillis())
+                .id(com.foodbridge.core.util.IdGenerator.nextId())
                 .userId(userId)
                 .action(action)
                 .details(details)

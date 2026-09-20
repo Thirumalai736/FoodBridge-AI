@@ -159,6 +159,19 @@ public class AuthServiceClient {
 
     @SuppressWarnings("unchecked")
     public Map<String, Object> getUserProfile(Long userId) {
+        String internalUrl = authServiceUrl + "/api/internal/auth/users/" + userId;
+        HttpHeaders internalHeaders = new HttpHeaders();
+        if (internalSecret != null && !internalSecret.isBlank()) {
+            internalHeaders.set("X-Internal-Service-Key", internalSecret);
+        }
+        try {
+            return restTemplate.exchange(internalUrl, HttpMethod.GET, new HttpEntity<>(internalHeaders), Map.class).getBody();
+        } catch (HttpClientErrorException.NotFound e) {
+            return null;
+        } catch (Exception e) {
+            logger.debug("Internal profile lookup failed, falling back: {}", e.getMessage());
+        }
+
         String url = authServiceUrl + "/api/users/" + userId;
         HttpEntity<Void> entity = new HttpEntity<>(createHeaders());
         try {
@@ -176,6 +189,18 @@ public class AuthServiceClient {
 
     @SuppressWarnings("unchecked")
     public java.util.List<Map<String, Object>> getUsersByRole(String role) {
+        String internalUrl = authServiceUrl + "/api/internal/auth/users/role/" + role;
+        HttpHeaders internalHeaders = new HttpHeaders();
+        if (internalSecret != null && !internalSecret.isBlank()) {
+            internalHeaders.set("X-Internal-Service-Key", internalSecret);
+        }
+        try {
+            java.util.List<Map<String, Object>> list = restTemplate.exchange(internalUrl, HttpMethod.GET, new HttpEntity<>(internalHeaders), java.util.List.class).getBody();
+            if (list != null) return list;
+        } catch (Exception e) {
+            logger.debug("Internal role lookup failed, falling back: {}", e.getMessage());
+        }
+
         String url = authServiceUrl + "/api/users/role/" + role;
         HttpEntity<Void> entity = new HttpEntity<>(createHeaders());
         try {

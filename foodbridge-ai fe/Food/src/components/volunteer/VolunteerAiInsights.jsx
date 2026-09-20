@@ -54,8 +54,6 @@ export default function VolunteerAiInsights({
   const [liveLon, setLiveLon] = useState(gpsLon);
   const [liveSpeed, setLiveSpeed] = useState(0);
   const [navPhase, setNavPhase] = useState("to_donor");
-  const [selectedRoute, setSelectedRoute] = useState("fastest");
-  const [activeStepIndex, setActiveStepIndex] = useState(0);
   const [updatingStatus, setUpdatingStatus] = useState(false);
   const [statusFeedback, setStatusFeedback] = useState(null);
   useEffect(() => {
@@ -102,16 +100,6 @@ export default function VolunteerAiInsights({
       }
     }).catch((err) => console.error("Error loading live assignment details:", err)).finally(() => setLoadingDetails(false));
   }, [activePickup?.id, activePickup?.pickupStatus]);
-  useEffect(() => {
-    if (!activePickup) return;
-    const interval = setInterval(() => {
-      setLiveSpeed((prev) => {
-        const nextSpeed = prev + (Math.random() > 0.5 ? 2 : -2);
-        return Math.max(18, Math.min(48, nextSpeed));
-      });
-    }, 4e3);
-    return () => clearInterval(interval);
-  }, [activePickup]);
   if (!activePickup) {
     return <div className="space-y-6" id="volunteer-live-navigation-center">
         {
@@ -164,51 +152,13 @@ export default function VolunteerAiInsights({
   const travelMinutes = activeDistanceKm > 0 ? Math.max(2, Math.round(activeDistanceKm * 2.8 + 2)) : 10;
   const arrivalTimeDate = new Date(Date.now() + travelMinutes * 60 * 1e3);
   const formattedArrival = hasCoords ? arrivalTimeDate.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "Awaiting GPS";
-  const routeOptions = [
-    {
-      id: "fastest",
-      name: "Fastest Route (AI Primary)",
-      via: "Via Main Expressway & Sector Bypass",
-      distance: `${activeDistanceKm.toFixed(1)} km`,
-      time: `${travelMinutes} mins`,
-      congestion: "Light Traffic (Optimal Corridor)",
-      tag: "Recommended",
-      tagColor: "bg-emerald-100 text-emerald-800 border-emerald-300"
-    },
-    {
-      id: "shortest",
-      name: "Shortest Route",
-      via: "Via Inner City Grids",
-      distance: `${(activeDistanceKm * 0.9).toFixed(1)} km`,
-      time: `${travelMinutes + 3} mins`,
-      congestion: "Moderate Congestion (+3 mins)",
-      tag: "Minimum Distance",
-      tagColor: "bg-blue-100 text-blue-800 border-blue-300"
-    },
-    {
-      id: "traffic",
-      name: "Traffic Optimized",
-      via: "Via Outer Ring Bypass",
-      distance: `${(activeDistanceKm * 1.1).toFixed(1)} km`,
-      time: `${travelMinutes + 1} mins`,
-      congestion: "Zero Bottlenecks",
-      tag: "Bypasses Delay",
-      tagColor: "bg-indigo-100 text-indigo-800 border-indigo-300"
+  const openExternalDirections = () => {
+    if (currentTargetCoords.lat && currentTargetCoords.lng) {
+      window.open(`https://www.google.com/maps/dir/?api=1&destination=${currentTargetCoords.lat},${currentTargetCoords.lng}`, "_blank");
+    } else if (currentTargetAddress) {
+      window.open(`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(currentTargetAddress)}`, "_blank");
     }
-  ];
-  const turnSteps = navPhase === "to_donor" ? [
-    { instruction: "Head north from current location toward primary access route", distance: "200 m" },
-    { instruction: `Turn left onto main arterial road toward ${currentTargetName}`, distance: `${(activeDistanceKm * 0.4).toFixed(1)} km` },
-    { instruction: "Continue straight past central intersection", distance: `${(activeDistanceKm * 0.4).toFixed(1)} km` },
-    { instruction: `Turn right onto pickup lane, destination on left`, distance: "150 m" },
-    { instruction: `Arrive at Donor: ${currentTargetAddress}`, distance: "0 m" }
-  ] : [
-    { instruction: `Depart Donor facility toward NGO distribution corridor`, distance: "300 m" },
-    { instruction: `Take expressway ramp toward ${currentTargetName}`, distance: `${(activeDistanceKm * 0.5).toFixed(1)} km` },
-    { instruction: "Take exit 12 toward community recipient hub", distance: `${(activeDistanceKm * 0.3).toFixed(1)} km` },
-    { instruction: `Turn right at main gate toward NGO loading dock`, distance: "200 m" },
-    { instruction: `Arrive at NGO: ${currentTargetAddress}`, distance: "0 m" }
-  ];
+  };
   const getTaskStatus = () => {
     const st = activePickup.pickupStatus;
     if (st === "DELIVERED" || st === "COMPLETED") return "Delivery Completed";
@@ -439,118 +389,117 @@ export default function VolunteerAiInsights({
         </div>
 
         {
-    /* AI ROUTE OPTIMIZATION & OPTIONS */
+    /* DESTINATION & NAVIGATION ACTION PANEL */
   }
         <div className="bg-white border border-slate-200 rounded-3xl p-5 shadow-3xs space-y-4 flex flex-col justify-between">
-          <div>
+          <div className="space-y-3">
             <h4 className="font-extrabold text-xs uppercase tracking-wider text-slate-900 flex items-center gap-2 border-b border-slate-100 pb-3">
-              <Zap className="w-4 h-4 text-emerald-600" /> AI Route Optimization
+              <Navigation className="w-4 h-4 text-emerald-600" /> Active Route Destination
             </h4>
 
-            <div className="mt-3 space-y-3">
-              {routeOptions.map((route) => {
-    const isSelected = selectedRoute === route.id;
-    return <div
-      key={route.id}
-      onClick={() => setSelectedRoute(route.id)}
-      className={`p-3.5 rounded-2xl border cursor-pointer transition-all space-y-1.5 ${isSelected ? "bg-slate-900 text-white border-slate-900 shadow-md ring-2 ring-emerald-500/20" : "bg-slate-50 text-slate-800 border-slate-200 hover:border-slate-300"}`}
-    >
-                    <div className="flex items-center justify-between">
-                      <span className="font-black text-xs tracking-tight">{route.name}</span>
-                      <span className={`text-[9px] font-black uppercase px-2 py-0.5 rounded-lg border ${route.tagColor}`}>
-                        {route.tag}
-                      </span>
-                    </div>
+            <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-slate-400">Target Location</span>
+                <span className="text-[9px] font-mono font-bold uppercase px-2 py-0.5 rounded bg-emerald-100 text-emerald-800">
+                  {navPhase === "to_donor" ? "Donor Collection" : "NGO Delivery"}
+                </span>
+              </div>
+              <p className="font-black text-sm text-slate-900">{currentTargetName}</p>
+              <p className="text-xs text-slate-600 font-medium leading-relaxed">{currentTargetAddress}</p>
+            </div>
 
-                    <div className="flex items-center justify-between text-[11px] font-semibold opacity-90">
-                      <span>{route.via}</span>
-                      <span className="font-mono font-bold">{route.time} • {route.distance}</span>
-                    </div>
-
-                    <div className={`text-[10px] font-mono font-bold ${isSelected ? "text-emerald-400" : "text-emerald-600"}`}>
-                      {route.congestion}
-                    </div>
-                  </div>;
-  })}
+            <div className="grid grid-cols-2 gap-2 text-xs">
+              <div className="p-3 bg-slate-50 rounded-xl border border-slate-200">
+                <span className="text-[9px] text-slate-400 font-bold uppercase block">Direct Distance</span>
+                <span className="font-black text-slate-900 font-mono text-sm">{activeDistanceKm.toFixed(1)} km</span>
+              </div>
+              <div className="p-3 bg-slate-50 rounded-xl border border-slate-200">
+                <span className="text-[9px] text-slate-400 font-bold uppercase block">Estimated Transit</span>
+                <span className="font-black text-slate-900 font-mono text-sm">~{travelMinutes} mins</span>
+              </div>
             </div>
           </div>
 
-          {
-    /* ROAD ALERTS & CLOSURES */
-  }
-          <div className="bg-amber-50 border border-amber-200 rounded-2xl p-3.5 text-xs text-amber-900 space-y-1">
-            <div className="flex items-center gap-1.5 font-black text-amber-950">
-              <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
-              <span>Live Traffic Corridor Update</span>
-            </div>
-            <p className="text-[11px] font-medium leading-normal text-amber-800">
-              Optimal green wave traffic timing active. Zero major road closures or unexpected delays detected on your active route.
-            </p>
+          <div className="space-y-2 pt-2 border-t border-slate-100">
+            <button
+              onClick={openExternalDirections}
+              className="w-full bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black uppercase tracking-wider py-3 rounded-xl transition-all shadow-sm flex items-center justify-center gap-2 cursor-pointer"
+              id="open-google-maps-insights-btn"
+            >
+              <CornerUpRight className="w-4 h-4" /> Open Turn-by-Turn in Google Maps
+            </button>
+            <p className="text-[10px] text-slate-400 text-center">Launches external navigation with real-time traffic and lane guidance.</p>
           </div>
         </div>
 
       </div>
 
       {
-    /* TURN-BY-TURN NAVIGATION & SMART AI SUGGESTIONS */
+    /* LOGISTICS CHECKLIST & SMART AI SUGGESTIONS */
   }
       <div className="grid lg:grid-cols-2 gap-6">
         
         {
-    /* TURN-BY-TURN GUIDANCE */
+    /* LOGISTICS CHECKLIST */
   }
         <div className="bg-white border border-slate-200 rounded-3xl p-6 shadow-3xs space-y-4">
           <div className="flex items-center justify-between border-b border-slate-100 pb-3">
             <h4 className="font-extrabold text-xs uppercase tracking-wider text-slate-900 flex items-center gap-2">
-              <CornerUpRight className="w-4 h-4 text-emerald-600" /> Turn-by-Turn Navigation
+              <ShieldCheck className="w-4 h-4 text-emerald-600" /> Active Mission Logistics Protocol
             </h4>
-            <span className="text-[11px] font-bold text-slate-400">
-              Step {activeStepIndex + 1} of {turnSteps.length}
+            <span className="text-[11px] font-mono font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
+              Standard Procedure
             </span>
           </div>
 
           <div className="space-y-3">
-            {turnSteps.map((step, idx) => {
-    const isCurrentStep = idx === activeStepIndex;
-    return <div
-      key={idx}
-      onClick={() => setActiveStepIndex(idx)}
-      className={`p-3.5 rounded-2xl border transition-all flex items-start gap-3 cursor-pointer ${isCurrentStep ? "bg-emerald-50 border-emerald-300 ring-2 ring-emerald-200/60 text-slate-900 shadow-3xs" : "bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100"}`}
-    >
-                  <div className={`w-7 h-7 rounded-xl flex items-center justify-center font-black text-xs shrink-0 ${isCurrentStep ? "bg-emerald-600 text-white" : "bg-slate-200 text-slate-600"}`}>
-                    {idx + 1}
-                  </div>
-                  <div className="flex-1 space-y-0.5">
-                    <p className={`text-xs font-black ${isCurrentStep ? "text-slate-900" : "text-slate-700"}`}>
-                      {step.instruction}
-                    </p>
-                    {step.distance !== "0 m" && <span className="text-[10px] font-mono font-bold text-slate-400 block">
-                        In {step.distance}
-                      </span>}
-                  </div>
-                  {isCurrentStep && <ChevronRight className="w-4 h-4 text-emerald-600 shrink-0 self-center" />}
-                </div>;
-  })}
-          </div>
-
-          {
-    /* Step Controls */
-  }
-          <div className="flex items-center justify-between pt-2">
-            <button
-    onClick={() => setActiveStepIndex((prev) => Math.max(0, prev - 1))}
-    disabled={activeStepIndex === 0}
-    className="px-3.5 py-1.5 bg-slate-100 hover:bg-slate-200 disabled:opacity-40 text-slate-700 font-bold rounded-xl text-xs cursor-pointer transition-all"
-  >
-              Previous Step
-            </button>
-            <button
-    onClick={() => setActiveStepIndex((prev) => Math.min(turnSteps.length - 1, prev + 1))}
-    disabled={activeStepIndex === turnSteps.length - 1}
-    className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white font-bold rounded-xl text-xs cursor-pointer transition-all shadow-xs"
-  >
-              Next Step
-            </button>
+            {[
+              {
+                step: 1,
+                title: "Container & Hygiene Inspection",
+                desc: "Ensure insulated transport containers are sanitized, dry, and ready for hot/cold meal storage.",
+                active: navPhase === "to_donor" && activePickup.pickupStatus !== "PICKED_UP"
+              },
+              {
+                step: 2,
+                title: "Navigate to Donor Collection Site",
+                desc: `Proceed to ${donationDetail?.donorName || "Donor Site"}. Use external turn-by-turn navigation for live traffic.`,
+                active: navPhase === "to_donor" && activePickup.pickupStatus !== "PICKED_UP"
+              },
+              {
+                step: 3,
+                title: "Digital Safety Check & Handover",
+                desc: "Verify packaging condition, seal integrity, and temperature upon food collection before departure.",
+                active: activePickup.pickupStatus === "PICKED_UP"
+              },
+              {
+                step: 4,
+                title: "NGO Arrival & Recipient Verification",
+                desc: `Deliver meals to ${ngoDetail?.ngoName || "NGO Shelter"} and confirm digital handover in the portal.`,
+                active: navPhase === "to_ngo"
+              }
+            ].map((item) => (
+              <div
+                key={item.step}
+                className={`p-3.5 rounded-2xl border transition-all flex items-start gap-3 ${
+                  item.active
+                    ? "bg-emerald-50 border-emerald-300 ring-1 ring-emerald-200 text-slate-900 shadow-3xs"
+                    : "bg-slate-50 border-slate-200 text-slate-600"
+                }`}
+              >
+                <div
+                  className={`w-7 h-7 rounded-xl flex items-center justify-center font-black text-xs shrink-0 ${
+                    item.active ? "bg-emerald-600 text-white" : "bg-slate-200 text-slate-600"
+                  }`}
+                >
+                  {item.step}
+                </div>
+                <div className="space-y-0.5">
+                  <p className="text-xs font-black text-slate-900">{item.title}</p>
+                  <p className="text-[11px] text-slate-600 font-medium leading-relaxed">{item.desc}</p>
+                </div>
+              </div>
+            ))}
           </div>
         </div>
 
