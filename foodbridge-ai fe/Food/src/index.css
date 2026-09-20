@@ -1,0 +1,134 @@
+@import url('https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700;800;900&family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600&display=swap');
+@import "tailwindcss";
+
+@theme {
+  --color-primary: #22C55E;
+  --color-primary-hover: #16A34A;
+  --color-primary-dark: #15803D;
+  --color-secondary: #2563EB;
+  --color-secondary-hover: #1D4ED8;
+  --color-accent: #F59E0B;
+  --color-accent-hover: #D97706;
+  --color-background-custom: #F8FAFC;
+  --font-sans: "Inter", "Helvetica Neue", Arial, sans-serif;
+  --font-display: "Poppins", "Inter", "Helvetica Neue", Arial, sans-serif;
+  --font-mono: "JetBrains Mono", monospace;
+}
+
+body {
+  background-color: #F8FAFC;
+  color: #111827;
+  font-family: "Inter", "Helvetica Neue", Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Theme-aligned custom classes matching premium SaaS specifications */
+
+.card {
+  background-color: #ffffff;
+  border: 1px solid #E2E8F0;
+  border-radius: 12px;
+  box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.05), 0 1px 2px 0 rgba(0, 0, 0, 0.03);
+  padding: 24px;
+  position: relative;
+  transition: all 0.2s ease-in-out;
+}
+
+.card:hover {
+  box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05), 0 2px 4px -1px rgba(0, 0, 0, 0.03);
+  border-color: #CBD5E1;
+}
+
+.card-header-styled {
+  font-weight: 600;
+  font-size: 15px;
+  margin-bottom: 16px;
+  border-bottom: 1px solid #F1F5F9;
+  padding-bottom: 12px;
+  color: #0F172A;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.stat-value {
+  font-size: 28px;
+  font-weight: 700;
+  color: #0F172A !important;
+  letter-spacing: -0.02em;
+}
+
+.stat-label {
+  font-size: 11px;
+  font-weight: 500;
+  color: #64748B;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  margin-top: 4px;
+}
+
+.badge-safe {
+  background-color: #DCFCE7 !important;
+  color: #15803D !important;
+  font-weight: 600;
+}
+
+.badge-warning {
+  background-color: #FFEDD5 !important;
+  color: #C2410C !important;
+  font-weight: 600;
+}
+
+.badge-unsafe {
+  background-color: #FEE2E2 !important;
+  color: #B91C1C !important;
+  font-weight: 600;
+}
+
+.form-input-styled {
+  width: 100%;
+  padding: 8px 14px;
+  border: 1px solid #CBD5E1;
+  border-radius: 8px;
+  box-sizing: border-box;
+  font-size: 13.5px;
+  background-color: #ffffff;
+  color: #0F172A;
+  transition: all 0.15s ease-in-out;
+}
+
+.form-input-styled:focus {
+  border-color: #22C55E;
+  box-shadow: 0 0 0 2px rgba(34, 197, 94, 0.15);
+  outline: none;
+}
+
+.data-table-styled {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.data-table-styled th {
+  text-align: left;
+  background: #F8FAFC;
+  border-bottom: 1px solid #E2E8F0;
+  padding: 12px 16px;
+  color: #475569;
+  font-weight: 600;
+  font-size: 11.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.data-table-styled td {
+  padding: 14px 16px;
+  border-bottom: 1px solid #F1F5F9;
+  color: #334155;
+}
+
+.data-table-styled tr:hover td {
+  background-color: #F8FAFC;
+}
+

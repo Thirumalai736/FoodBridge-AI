@@ -1,0 +1,137 @@
+package com.foodbridge.auth.dto;
+
+import com.foodbridge.auth.entity.AppUser;
+
+public class UserResponse {
+	private Long id;
+	private String username;
+	private String fullName;
+	private String email;
+	private String role;
+	private String phone;
+	private String vehicleType;
+	private String vehicleNumber;
+	private String organizationName;
+	private String contactPerson;
+	private String donorType;
+	private String ngoName;
+	private String registrationNumber;
+	private String authorizedPersonName;
+	private Integer capacityKg;
+	private String address;
+	private Double latitude;
+	private Double longitude;
+	private String profilePhoto;
+	private String idNumber;
+	private String status;
+
+	public static UserResponse from(AppUser u) {
+		UserResponse r = new UserResponse();
+		r.id = u.getId();
+		r.username = u.getUsername();
+		r.fullName = u.getFullName();
+		r.email = u.getEmail();
+		r.role = u.getRole().name();
+		r.phone = u.getPhone();
+		r.vehicleType = u.getVehicleType();
+		r.vehicleNumber = u.getVehicleNumber();
+		r.organizationName = u.getOrganizationName();
+		r.contactPerson = u.getContactPerson();
+		r.donorType = u.getDonorType();
+		r.ngoName = u.getNgoName();
+		r.registrationNumber = u.getRegistrationNumber();
+		r.authorizedPersonName = u.getAuthorizedPersonName();
+		r.capacityKg = u.getCapacityKg();
+		r.address = u.getAddress();
+		r.latitude = u.getLatitude();
+		r.longitude = u.getLongitude();
+		r.profilePhoto = u.getProfilePhoto();
+		r.idNumber = u.getIdNumber();
+		r.status = u.getStatus();
+		return r;
+	}
+
+	public Long getId() {
+		return id;
+	}
+
+	public String getUsername() {
+		return username;
+	}
+
+	public String getFullName() {
+		return fullName;
+	}
+
+	public String getEmail() {
+		return email;
+	}
+
+	public String getRole() {
+		return role;
+	}
+
+	public String getPhone() {
+		return phone;
+	}
+
+	public String getVehicleType() {
+		return vehicleType;
+	}
+
+	public String getVehicleNumber() {
+		return vehicleNumber;
+	}
+
+	public String getOrganizationName() {
+		return organizationName;
+	}
+
+	public String getContactPerson() {
+		return contactPerson;
+	}
+
+	public String getDonorType() {
+		return donorType;
+	}
+
+	public String getNgoName() {
+		return ngoName;
+	}
+
+	public String getRegistrationNumber() {
+		return registrationNumber;
+	}
+
+	public String getAuthorizedPersonName() {
+		return authorizedPersonName;
+	}
+
+	public Integer getCapacityKg() {
+		return capacityKg;
+	}
+
+	public String getAddress() {
+		return address;
+	}
+
+	public Double getLatitude() {
+		return latitude;
+	}
+
+	public Double getLongitude() {
+		return longitude;
+	}
+
+	public String getProfilePhoto() {
+		return profilePhoto;
+	}
+
+	public String getIdNumber() {
+		return idNumber;
+	}
+
+	public String getStatus() {
+		return status;
+	}
+}

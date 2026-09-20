@@ -1,0 +1,43 @@
+package com.foodbridge.core.controller;
+
+import com.foodbridge.core.entity.FoodDonation;
+import com.foodbridge.core.entity.Ngo;
+import com.foodbridge.core.service.DonationService;
+import com.foodbridge.core.service.NgoService;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
+
+@RestController
+@RequestMapping("/api")
+public class NgoController {
+
+    private final NgoService ngoService;
+    private final DonationService donationService;
+
+    public NgoController(NgoService ngoService, DonationService donationService) {
+        this.ngoService = ngoService;
+        this.donationService = donationService;
+    }
+
+    @GetMapping("/ngos")
+    public ResponseEntity<List<Ngo>> getAllNgos() {
+        return ResponseEntity.ok(ngoService.getAllNgos());
+    }
+
+    @GetMapping("/ngo/{id}")
+    public ResponseEntity<Ngo> getNgoById(@PathVariable Long id) {
+        return ResponseEntity.ok(ngoService.getNgoById(id));
+    }
+
+    @GetMapping("/ngo/{id}/available-donations")
+    public ResponseEntity<List<FoodDonation>> getAvailableDonationsForNgo(@PathVariable Long id) {
+        return ResponseEntity.ok(donationService.getAvailableDonations());
+    }
+
+    @GetMapping("/ngo/user/{userId}")
+    public ResponseEntity<Ngo> getNgoByUserId(@PathVariable Long userId) {
+        return ResponseEntity.ok(ngoService.getNgoByUserId(userId));
+    }
+}
