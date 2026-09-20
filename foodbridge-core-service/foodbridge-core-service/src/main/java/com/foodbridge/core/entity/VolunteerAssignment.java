@@ -28,6 +28,10 @@ public class VolunteerAssignment {
     private String status; // PENDING, ACCEPTED, REJECTED, TIMED_OUT, COMPLETED
     private LocalDateTime assignedAt;
     private LocalDateTime expiresAt;
+    private LocalDateTime scheduledPickupTime;
+    private LocalDateTime pickupWindowStart;
+    private LocalDateTime pickupWindowEnd;
+    private String routingNotes;
 
     public VolunteerAssignment() {
     }
@@ -188,6 +192,38 @@ public class VolunteerAssignment {
         this.expiresAt = expiresAt;
     }
 
+    public LocalDateTime getScheduledPickupTime() {
+        return scheduledPickupTime;
+    }
+
+    public void setScheduledPickupTime(LocalDateTime scheduledPickupTime) {
+        this.scheduledPickupTime = scheduledPickupTime;
+    }
+
+    public LocalDateTime getPickupWindowStart() {
+        return pickupWindowStart;
+    }
+
+    public void setPickupWindowStart(LocalDateTime pickupWindowStart) {
+        this.pickupWindowStart = pickupWindowStart;
+    }
+
+    public LocalDateTime getPickupWindowEnd() {
+        return pickupWindowEnd;
+    }
+
+    public void setPickupWindowEnd(LocalDateTime pickupWindowEnd) {
+        this.pickupWindowEnd = pickupWindowEnd;
+    }
+
+    public String getRoutingNotes() {
+        return routingNotes;
+    }
+
+    public void setRoutingNotes(String routingNotes) {
+        this.routingNotes = routingNotes;
+    }
+
     public static Builder builder() {
         return new Builder();
     }
@@ -296,8 +332,38 @@ public class VolunteerAssignment {
             return this;
         }
 
+        public Builder scheduledPickupTime(LocalDateTime scheduledPickupTime) {
+            this.scheduledPickupTime = scheduledPickupTime;
+            return this;
+        }
+
+        public Builder pickupWindowStart(LocalDateTime pickupWindowStart) {
+            this.pickupWindowStart = pickupWindowStart;
+            return this;
+        }
+
+        public Builder pickupWindowEnd(LocalDateTime pickupWindowEnd) {
+            this.pickupWindowEnd = pickupWindowEnd;
+            return this;
+        }
+
+        public Builder routingNotes(String routingNotes) {
+            this.routingNotes = routingNotes;
+            return this;
+        }
+
+        private LocalDateTime scheduledPickupTime;
+        private LocalDateTime pickupWindowStart;
+        private LocalDateTime pickupWindowEnd;
+        private String routingNotes;
+
         public VolunteerAssignment build() {
-            return new VolunteerAssignment(id, pickupId, donationId, ngoId, volunteerId, volunteerUserId, volunteerName, foodName, donorName, donorAddress, ngoName, ngoAddress, distanceKm, eta, status, assignedAt, expiresAt);
+            VolunteerAssignment va = new VolunteerAssignment(id, pickupId, donationId, ngoId, volunteerId, volunteerUserId, volunteerName, foodName, donorName, donorAddress, ngoName, ngoAddress, distanceKm, eta, status, assignedAt, expiresAt);
+            va.setScheduledPickupTime(this.scheduledPickupTime);
+            va.setPickupWindowStart(this.pickupWindowStart);
+            va.setPickupWindowEnd(this.pickupWindowEnd);
+            va.setRoutingNotes(this.routingNotes);
+            return va;
         }
     }
 }

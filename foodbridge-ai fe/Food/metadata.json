@@ -1,0 +1,6 @@
+{
+  "name": "FoodBridge AI",
+  "description": "Every meal saved is a life helped. Connecting hotels, wedding halls, and caterers with local volunteers and food banks to distribute safe excess portions and reduce waste.",
+  "requestFramePermissions": ["camera", "geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

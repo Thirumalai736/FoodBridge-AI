@@ -212,6 +212,10 @@ public class VolunteerAssignmentService {
                         .eta(Math.round(distanceKm * 5) + " mins")
                         .assignedAt(LocalDateTime.now())
                         .expiresAt(LocalDateTime.now().plusSeconds(100))
+                        .scheduledPickupTime(donation.getScheduledPickupTime())
+                        .pickupWindowStart(donation.getPickupWindowStart())
+                        .pickupWindowEnd(donation.getPickupWindowEnd())
+                        .routingNotes(donation.getRoutingNotes())
                         .build();
 
                 VolunteerAssignment saved = assignmentRepository.save(assignment);

@@ -51,10 +51,33 @@ public class VolunteerService {
             return Optional.empty();
         }
         Optional<VolunteerAssignment> byUser = assignmentRepository.findFirstByVolunteerUserIdAndStatus(volunteerUserId, "PENDING");
-        if (byUser.isPresent()) {
-            return byUser;
-        }
-        return assignmentRepository.findFirstByVolunteerIdAndStatus(volunteerUserId, "PENDING");
+        Optional<VolunteerAssignment> opt = byUser.isPresent() ? byUser : assignmentRepository.findFirstByVolunteerIdAndStatus(volunteerUserId, "PENDING");
+        return opt.map(a -> {
+            VolunteerAssignment copy = VolunteerAssignment.builder()
+                    .id(a.getId())
+                    .pickupId(a.getPickupId())
+                    .donationId(a.getDonationId())
+                    .ngoId(a.getNgoId())
+                    .volunteerId(a.getVolunteerId())
+                    .volunteerUserId(a.getVolunteerUserId())
+                    .volunteerName(a.getVolunteerName())
+                    .status(a.getStatus())
+                    .foodName(a.getFoodName())
+                    .donorName(a.getDonorName())
+                    .donorAddress(DonationService.sanitizeAddress(a.getDonorAddress()))
+                    .ngoName(a.getNgoName())
+                    .ngoAddress(a.getNgoAddress())
+                    .distanceKm(a.getDistanceKm())
+                    .eta(a.getEta())
+                    .assignedAt(a.getAssignedAt())
+                    .expiresAt(a.getExpiresAt())
+                    .scheduledPickupTime(a.getScheduledPickupTime())
+                    .pickupWindowStart(a.getPickupWindowStart())
+                    .pickupWindowEnd(a.getPickupWindowEnd())
+                    .routingNotes(a.getRoutingNotes())
+                    .build();
+            return copy;
+        });
     }
 
     public VolunteerAssignment acceptAssignment(Long assignmentId, Long volunteerUserId) {

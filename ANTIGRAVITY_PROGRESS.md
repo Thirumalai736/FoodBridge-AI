@@ -416,3 +416,143 @@ Vite:    Production build succeeded with 15 page chunks (Build time: 20.83 s)
 * **Frontend Tests**: `npm run test -- --run` -> **34/34 tests passed** across 4 test suites.
 * **Frontend Build**: `npm run build` -> **Clean production build** (2724 modules in 6.63s).
 * **Frontend Dev Server**: Running cleanly on `http://localhost:3000` (HTTP 200).
+
+---
+
+## 11. Phase 1 Execution — Remove and Rotate Secrets (2026-09-20)
+
+### Security Notice: Mandatory Credential Rotation
+> [!WARNING]
+> **CRITICAL SECURITY NOTICE**: Previously exposed credentials in legacy repository files (including the MySQL database password, Gmail App Password, developer email, JWT signing secret fallback, and internal service secret fallback) must be immediately and manually rotated in production environments. Their previous values have been completely expunged from the source code and configuration files.
+
+### Actions Implemented:
+1. **Auth Service Configuration (`FoodBridge-Auth-Service-Corrected`)**:
+   - `application.properties`: Stripped hardcoded database password, developer email, Gmail app password, and working default secret fallbacks. Configured pure environment variable placeholders: `${DB_PASSWORD}`, `${MAIL_USERNAME:}`, `${MAIL_PASSWORD:}`, `${JWT_SECRET}`, `${INTERNAL_SERVICE_SECRET}`.
+   - `application-mysql.properties`: Permanently deleted this file to eliminate conflicting database names (`foodbridge_auth` vs `foodbridge_auth_db`) and migration policies (`ddl-auto=update` vs `ddl-auto=validate`).
+   - `InternalAuthController.java`: Added `@PostConstruct` fail-fast validation guaranteeing `INTERNAL_SERVICE_SECRET` is non-null and at least 32 bytes (256 bits). Replaced vulnerable string comparison with constant-time `MessageDigest.isEqual` comparison to prevent timing attacks.
+   - `src/test/resources/application.properties`: Created test configuration with test secrets so unit tests run cleanly without needing production secrets.
+2. **Core Service Configuration (`foodbridge-core-service`)**:
+   - `application.properties`: Stripped all working secret fallbacks for `foodbridge.jwt.secret`, `app.jwt.secret`, and `foodbridge.internal.secret`.
+   - `AuthServiceClient.java`: Removed fallback secrets from `@Autowired` constructor and added `@PostConstruct` fail-fast validation requiring `INTERNAL_SERVICE_SECRET` >= 32 bytes.
+   - `src/test/resources/application.properties`: Added test configuration providing test secrets for `@SpringBootTest` context loading.
+3. **Container & Environment Files**:
+   - `docker-compose.yml`: Removed all working default password and secret fallbacks (`${DB_PASSWORD}`, `${JWT_SECRET}`, `${INTERNAL_SERVICE_SECRET}`).
+   - `.env.example`: Updated with non-working, obvious placeholders (`CHANGE_ME_STRONG_DATABASE_PASSWORD`, `CHANGE_ME_MINIMUM_32_CHAR_LONG_SECRET_KEY_FOR_JWT_SECURITY_2026`, etc.).
+4. **Git Checkpoint**:
+   - Initialized Git repository and committed a clean source-only checkpoint prior to modifications, strictly excluding database files, docker volumes, `node_modules`, `dist`, and `target`.
+
+### Test Execution & Results:
+| Component | Command | Exit Code | Results |
+|---|---|:---:|---|
+| **Auth Service Tests** | `.\mvnw.cmd test` in `FoodBridge-Auth-Service-Corrected` | **0** | **9/9 tests passed** (0 failures, 0 errors) |
+| **Core Service Tests** | `.\mvnw.cmd test` in `foodbridge-core-service/foodbridge-core-service` | **0** | **46/46 tests passed** (0 failures, 0 errors) |
+
+### Remaining Work:
+- Phase 3: Location privacy response DTOs with coordinate nulling for unauthorized users and endpoint authorization checks.
+- Phase 4: Real pickup scheduling fields, atomic CAS claiming, and frontend persistence.
+- Phase 5: Complete purge of remaining fabricated coordinates, telemetry, vehicle speed, and fake testimonials.
+- Phase 6: Genuine server-side ML surplus leftover prediction module and pipeline.
+- Phase 7: Honest server-side NGO recommendations based on real capacity and coordinates.
+- Phase 8: Security hardening: trusted proxy check, atomic bounded rate-limiter, collision-safe IDs.
+- Phase 9: Dependency vulnerability resolution via `npm audit`.
+- Phase 10: Full automated build and live 18-step smoke verification.
+
+### Blockers:
+- None.
+
+---
+
+## 12. Phase 2 Execution — Cross-Service Login and Role Workflow Integration (2026-09-20)
+
+### Actions Implemented:
+1. **Cross-Service JWT & Introspection Verification**:
+   - Verified that Auth and Core share identical runtime `JWT_SECRET` and `INTERNAL_SERVICE_SECRET`.
+   - Verified `AUTH_SERVICE_URL` defaults cleanly to `http://localhost:8081` in local execution and `http://auth-service:8081` in Docker Compose.
+   - Built full integration test suite `CrossServiceLoginAndRoleWorkflowIntegrationTest.java` in Core Service.
+2. **Integration Test Suite Details**:
+   - `testDonorLoginAndProtectedRequest`: Authenticates `DONOR` with valid JWT claims (`userId`, `role=DONOR`, `status=ACTIVE`, `tokenVersion=1`), passes through `JwtAuthenticationFilter` with active token introspection, and successfully executes protected request `GET /api/donations/donor/{donorId}` (HTTP 200).
+   - `testNgoLoginAndProtectedRequest`: Authenticates `NGO` with valid JWT claims, passes introspection, and accesses `GET /api/donations/available` (HTTP 200).
+   - `testVolunteerLoginAndProtectedRequest`: Authenticates `VOLUNTEER` with valid JWT claims, passes introspection, and accesses `GET /api/volunteer-assignments/my-pending` (HTTP 200).
+   - `testAdminLoginAndProtectedRequest`: Authenticates `ADMIN` with valid JWT claims, passes introspection, and accesses protected `GET /api/analytics` (HTTP 200).
+   - `testSuspendedAccountBlocked`: Proves that suspended accounts are immediately rejected with HTTP 403 Forbidden without causing session redirect loops.
+   - `testRevokedTokenVersionBlocked`: Proves that tokens with stale/revoked `tokenVersion` (e.g. after password reset) return HTTP 401 Unauthorized with explanatory message `"Unauthorized: Token has been revoked"`.
+   - `testCrossDonorAccessForbidden`: Proves that a donor attempting to access another donor's history receives HTTP 403 Forbidden without session corruption.
+
+### Test Execution & Results:
+| Component | Command | Exit Code | Results |
+|---|---|:---:|---|
+| **Core Integration Test Suite** | `.\mvnw.cmd test -Dtest=CrossServiceLoginAndRoleWorkflowIntegrationTest` | **0** | **7/7 tests passed** (0 failures, 0 errors) |
+| **Complete Core Test Suite** | `.\mvnw.cmd test` | **0** | **53/53 tests passed** (0 failures, 0 errors) |
+| **Frontend Routing & Guards** | `npm run test -- --run` in `foodbridge-ai fe/Food` | **0** | **34/34 tests passed** (0 failures, 0 errors) |
+
+### Remaining Work:
+- Phase 3: Location privacy response DTOs with coordinate nulling for unauthorized users and endpoint authorization checks.
+- Phase 4: Real pickup scheduling fields, atomic CAS claiming, and frontend persistence.
+- Phase 5: Complete purge of remaining fabricated coordinates, telemetry, vehicle speed, and fake testimonials.
+- Phase 6: Genuine server-side ML surplus leftover prediction module and pipeline.
+- Phase 7: Honest server-side NGO recommendations based on real capacity and coordinates.
+- Phase 8: Security hardening: trusted proxy check, atomic bounded rate-limiter, collision-safe IDs.
+- Phase 9: Dependency vulnerability resolution via `npm audit`.
+- Phase 10: Full automated build and live 18-step smoke verification.
+
+### Blockers:
+- None.
+
+---
+
+## 13. Phase 3 & Phase 4 Execution — Location Privacy & Real Pickup Scheduling (2026-09-20)
+
+### Actions Implemented:
+1. **Location Privacy Protection (Phase 3)**:
+   - Created `FoodDonationResponseDTO.java` with location sanitization properties: `locationSanitized`, masked `pickupAddress` (showing only general area/city), and null `latitude`/`longitude` for unauthenticated or unauthorized users.
+   - Implemented `isAuthorizedForFullLocation(...)` in `DonationService.java` enforcing strict role and relationship criteria:
+     - Exact pickup address and coordinates are ONLY revealed to:
+       1. The donor who created the donation
+       2. The claiming NGO after claim confirmation (`claimedNgoId` match)
+       3. The assigned volunteer courier after accepting the delivery assignment (`status` is `ACCEPTED`, `IN_PROGRESS`, etc.)
+       4. Administrators (`ADMIN` role)
+   - Updated `DonationService.java` methods `getAllDonationsDTO`, `getAvailableDonationsSanitizedDTO`, `getDonationsByDonorDTO`, `getDonationByIdDTO`.
+   - Updated `DonationController.java` to return `FoodDonationResponseDTO` across endpoints:
+     - `GET /api/donations`
+     - `GET /api/donations/available`
+     - `GET /api/donations/donor/{id}`
+     - `GET /api/donations/{id}`
+   - Updated `NgoController.java` endpoint `GET /api/ngo/{id}/available-donations` to return sanitized DTOs so un-claimed available donations mask `pickupAddress` and have `latitude`/`longitude` set to null.
+   - Enforced strict coordinate validation in `DonationController.java` on donation creation:
+     - Latitude must be between -90 and 90, Longitude between -180 and 180.
+     - Rejects `(0.0, 0.0)`, null, or out-of-bounds coordinates with HTTP 400 Bad Request.
+   - Updated `VolunteerService.java` `getPendingAssignment(...)` to mask `donorAddress` until the volunteer explicitly accepts the assignment.
+
+2. **Real Pickup Scheduling & Concurrency Safety (Phase 4)**:
+   - Added scheduling fields to `FoodDonation.java` and `VolunteerAssignment.java`:
+     - `scheduledPickupTime` (ISO-8601 LocalDateTime)
+     - `pickupWindowStart` (calculated window start)
+     - `pickupWindowEnd` (calculated window end capped at shelf-life)
+     - `routingNotes` (special instructions / loading notes)
+     - `claimedAt` (claim timestamp)
+   - Implemented atomic compare-and-swap (CAS) claiming in `DonationService.java` using `mongoTemplate.findAndModify` querying `{ id: donationId, status: "CREATED" }`.
+   - Returns HTTP 409 Conflict if the donation has already been claimed or is no longer available.
+   - Added validation for NGO claim:
+     - `scheduledPickupTime` is required, must parse as valid ISO-8601 datetime.
+     - Must be in the future (`scheduledPickupTime.isAfter(LocalDateTime.now())`).
+     - Must not exceed the donation's safe consumption window (`createdAt/preparedTime + expiryHours`). Rejects past or expired scheduling with HTTP 400 Bad Request.
+   - Updated `VolunteerAssignmentService.java` to transfer `scheduledPickupTime`, `pickupWindowStart`, `pickupWindowEnd`, and `routingNotes` into courier assignments.
+   - Updated `DonationController.java` `POST /api/donations/{id}/claim` to accept and validate `scheduledPickupTime` and `routingNotes`.
+
+### Test Execution & Results:
+| Component | Command | Exit Code | Results |
+|---|---|:---:|---|
+| **Location & Scheduling Suite** | `.\mvnw.cmd test -Dtest=LocationPrivacyAndSchedulingTest` | **0** | **9/9 tests passed** (0 failures, 0 errors) |
+| **Complete Core Service Suite** | `.\mvnw.cmd test` | **0** | **62/62 tests passed** (0 failures, 0 errors) |
+| **Frontend Test Suite** | `npm run test -- --run` in `foodbridge-ai fe/Food` | **0** | **34/34 tests passed** (0 failures, 0 errors) |
+
+### Remaining Work:
+- Phase 5: Complete purge of remaining fabricated coordinates, telemetry, vehicle speed, and fake testimonials.
+- Phase 6: Genuine server-side ML surplus leftover prediction module and pipeline.
+- Phase 7: Honest server-side NGO recommendations based on real capacity and coordinates.
+- Phase 8: Security hardening: trusted proxy check, atomic bounded rate-limiter, collision-safe IDs.
+- Phase 9: Dependency vulnerability resolution via `npm audit`.
+- Phase 10: Full automated build and live 18-step smoke verification.
+
+### Blockers:
+- None.

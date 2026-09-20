@@ -43,6 +43,12 @@ public class FoodDonation {
 
     private Long claimedNgoId;
     private String claimedNgoName;
+    private LocalDateTime claimedAt;
+
+    private LocalDateTime scheduledPickupTime;
+    private LocalDateTime pickupWindowStart;
+    private LocalDateTime pickupWindowEnd;
+    private String routingNotes;
 
     private LocalDateTime createdAt;
 
@@ -293,6 +299,46 @@ public class FoodDonation {
 
     public void setCreatedAt(LocalDateTime createdAt) {
         this.createdAt = createdAt;
+    }
+
+    public LocalDateTime getClaimedAt() {
+        return claimedAt;
+    }
+
+    public void setClaimedAt(LocalDateTime claimedAt) {
+        this.claimedAt = claimedAt;
+    }
+
+    public LocalDateTime getScheduledPickupTime() {
+        return scheduledPickupTime;
+    }
+
+    public void setScheduledPickupTime(LocalDateTime scheduledPickupTime) {
+        this.scheduledPickupTime = scheduledPickupTime;
+    }
+
+    public LocalDateTime getPickupWindowStart() {
+        return pickupWindowStart;
+    }
+
+    public void setPickupWindowStart(LocalDateTime pickupWindowStart) {
+        this.pickupWindowStart = pickupWindowStart;
+    }
+
+    public LocalDateTime getPickupWindowEnd() {
+        return pickupWindowEnd;
+    }
+
+    public void setPickupWindowEnd(LocalDateTime pickupWindowEnd) {
+        this.pickupWindowEnd = pickupWindowEnd;
+    }
+
+    public String getRoutingNotes() {
+        return routingNotes;
+    }
+
+    public void setRoutingNotes(String routingNotes) {
+        this.routingNotes = routingNotes;
     }
 
     public static Builder builder() {

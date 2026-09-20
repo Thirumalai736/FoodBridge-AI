@@ -1,6 +1,7 @@
 package com.foodbridge.core.service;
 
 import com.foodbridge.core.client.AuthServiceClient;
+import com.foodbridge.core.dto.FoodDonationResponseDTO;
 import com.foodbridge.core.entity.*;
 import com.foodbridge.core.exception.BadRequestException;
 import com.foodbridge.core.exception.ConflictException;
@@ -14,7 +15,9 @@ import org.springframework.data.mongodb.core.query.Update;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.*;
+import java.util.stream.Collectors;
 
 @Service
 public class DonationService {
@@ -141,6 +144,77 @@ public class DonationService {
         return "Area details available upon pickup dispatch";
     }
 
+    public boolean isAuthorizedForFullLocation(FoodDonation donation, Long authUserId, boolean isAdmin) {
+        if (isAdmin) {
+            return true;
+        }
+        if (authUserId == null || donation == null) {
+            return false;
+        }
+        // 1. The donor who created the donation
+        if (authUserId.equals(donation.getDonorId())) {
+            return true;
+        }
+        // 2. The claiming NGO after claim confirmation
+        if (donation.getClaimedNgoId() != null) {
+            if (authUserId.equals(donation.getClaimedNgoId())) {
+                return true;
+            }
+            Ngo ngo = ngoRepository.findById(donation.getClaimedNgoId()).orElse(null);
+            if (ngo != null && authUserId.equals(ngo.getUserId())) {
+                return true;
+            }
+        }
+        // 3. The assigned volunteer courier after accepting the delivery assignment
+        List<VolunteerAssignment> assignments = assignmentRepository.findByDonationId(donation.getId());
+        Set<String> acceptedStatuses = Set.of("ACCEPTED", "IN_PROGRESS", "PICKED_UP", "EN_ROUTE_TO_DONOR", "AT_DONOR", "IN_TRANSIT", "AT_NGO", "DELIVERED", "COMPLETED");
+        for (VolunteerAssignment a : assignments) {
+            boolean matchesUser = authUserId.equals(a.getVolunteerUserId()) || authUserId.equals(a.getVolunteerId());
+            if (matchesUser && a.getStatus() != null && acceptedStatuses.contains(a.getStatus().toUpperCase())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public FoodDonationResponseDTO toDTO(FoodDonation donation, Long authUserId, boolean isAdmin) {
+        if (donation == null) return null;
+        boolean authorized = isAuthorizedForFullLocation(donation, authUserId, isAdmin);
+        return FoodDonationResponseDTO.fromEntity(donation, authorized);
+    }
+
+    public List<FoodDonationResponseDTO> getAllDonationsDTO(Long authUserId, boolean isAdmin) {
+        List<FoodDonation> all = donationRepository.findAll();
+        List<FoodDonationResponseDTO> dtos = new ArrayList<>();
+        for (FoodDonation d : all) {
+            dtos.add(toDTO(d, authUserId, isAdmin));
+        }
+        return dtos;
+    }
+
+    public List<FoodDonationResponseDTO> getAvailableDonationsSanitizedDTO() {
+        List<FoodDonation> available = donationRepository.findByStatus("CREATED");
+        List<FoodDonationResponseDTO> dtos = new ArrayList<>();
+        for (FoodDonation d : available) {
+            dtos.add(FoodDonationResponseDTO.fromEntity(d, false));
+        }
+        return dtos;
+    }
+
+    public List<FoodDonationResponseDTO> getDonationsByDonorDTO(Long donorId, Long authUserId, boolean isAdmin) {
+        List<FoodDonation> list = donationRepository.findByDonorId(donorId);
+        List<FoodDonationResponseDTO> dtos = new ArrayList<>();
+        for (FoodDonation d : list) {
+            dtos.add(toDTO(d, authUserId, isAdmin));
+        }
+        return dtos;
+    }
+
+    public FoodDonationResponseDTO getDonationByIdDTO(Long id, Long authUserId, boolean isAdmin) {
+        FoodDonation d = getDonationById(id);
+        return toDTO(d, authUserId, isAdmin);
+    }
+
     public FoodDonation getDonationById(Long id) {
         return donationRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Donation not found with id: " + id));
@@ -206,6 +280,10 @@ public class DonationService {
     }
 
     public FoodDonation updateStatus(Long id, String newStatus, Long userId, String remarks) {
+        return updateStatus(id, newStatus, userId, remarks, null, null);
+    }
+
+    public FoodDonation updateStatus(Long id, String newStatus, Long userId, String remarks, String scheduledPickupTime, String routingNotes) {
         if (newStatus == null || !VALID_STATUSES.contains(newStatus.toUpperCase())) {
             throw new BadRequestException("Invalid donation status: " + newStatus);
         }
@@ -215,7 +293,7 @@ public class DonationService {
         String currentStatus = donation.getStatus() != null ? donation.getStatus().toUpperCase() : "CREATED";
 
         if ("NGO_ACCEPTED".equals(targetStatus)) {
-            return claimDonationByNgo(donation, userId);
+            return claimDonationByNgo(donation, userId, scheduledPickupTime, routingNotes != null ? routingNotes : remarks);
         }
 
         // Validate transition sequence if defined
@@ -372,11 +450,62 @@ public class DonationService {
     }
 
     public FoodDonation claimDonationByNgo(FoodDonation donation, Long userIdOrNgoId) {
+        LocalDateTime defaultScheduled = LocalDateTime.now().plusHours(1);
+        if (donation != null && donation.getExpiryHours() != null && donation.getExpiryHours() > 0) {
+            LocalDateTime expiry = (donation.getCreatedAt() != null ? donation.getCreatedAt() : LocalDateTime.now()).plusHours(donation.getExpiryHours());
+            if (defaultScheduled.isAfter(expiry)) {
+                defaultScheduled = LocalDateTime.now().plusMinutes(15);
+            }
+        }
+        return claimDonationByNgo(donation, userIdOrNgoId, defaultScheduled.toString(), "Standard pickup");
+    }
+
+    public FoodDonation claimDonationByNgo(FoodDonation donation, Long userIdOrNgoId, String scheduledPickupTimeStr, String routingNotes) {
         if (userIdOrNgoId == null) {
             throw new BadRequestException("Authentication required: NGO identity not present in token.");
         }
         if (!"CREATED".equalsIgnoreCase(donation.getStatus())) {
-            throw new BadRequestException("Donation is not in CREATED status. Current status: " + donation.getStatus());
+            throw new ConflictException("Donation is not available for claim. Current status: " + donation.getStatus());
+        }
+
+        if (scheduledPickupTimeStr == null || scheduledPickupTimeStr.trim().isEmpty()) {
+            throw new BadRequestException("Scheduled pickup time is required to claim a donation.");
+        }
+
+        LocalDateTime scheduledPickupTime;
+        try {
+            scheduledPickupTime = LocalDateTime.parse(scheduledPickupTimeStr);
+        } catch (Exception e1) {
+            try {
+                scheduledPickupTime = LocalDateTime.parse(scheduledPickupTimeStr, DateTimeFormatter.ISO_DATE_TIME);
+            } catch (Exception e2) {
+                throw new BadRequestException("Invalid format for scheduledPickupTime. Expected ISO-8601 format (e.g. 2026-09-20T21:00:00).");
+            }
+        }
+
+        if (!scheduledPickupTime.isAfter(LocalDateTime.now())) {
+            throw new BadRequestException("Scheduled pickup time must be in the future.");
+        }
+
+        LocalDateTime expiryDeadline = null;
+        if (donation.getExpiryHours() != null && donation.getExpiryHours() > 0) {
+            LocalDateTime baseTime = donation.getCreatedAt() != null ? donation.getCreatedAt() : LocalDateTime.now();
+            if (donation.getPreparedTime() != null && !donation.getPreparedTime().isBlank()) {
+                try {
+                    baseTime = LocalDateTime.parse(donation.getPreparedTime(), DateTimeFormatter.ISO_DATE_TIME);
+                } catch (Exception ignored) {
+                }
+            }
+            expiryDeadline = baseTime.plusHours(donation.getExpiryHours());
+            if (scheduledPickupTime.isAfter(expiryDeadline)) {
+                throw new BadRequestException("Scheduled pickup time (" + scheduledPickupTime + ") exceeds the donation safety/expiry deadline (" + expiryDeadline + ").");
+            }
+        }
+
+        LocalDateTime pickupWindowStart = scheduledPickupTime.minusMinutes(30);
+        LocalDateTime pickupWindowEnd = scheduledPickupTime.plusMinutes(60);
+        if (expiryDeadline != null && pickupWindowEnd.isAfter(expiryDeadline)) {
+            pickupWindowEnd = expiryDeadline;
         }
 
         Ngo ngo = ngoRepository.findByUserId(userIdOrNgoId).orElse(null);
@@ -415,11 +544,17 @@ public class DonationService {
             throw new org.springframework.security.access.AccessDeniedException("Forbidden: Authenticated NGO profile not found for user ID: " + userIdOrNgoId);
         }
 
+        LocalDateTime claimedAt = LocalDateTime.now();
         Query query = new Query(Criteria.where("id").is(donation.getId()).and("status").is("CREATED"));
         Update update = new Update()
                 .set("claimedNgoId", ngo.getId())
                 .set("claimedNgoName", ngo.getNgoName())
-                .set("status", "NGO_ACCEPTED");
+                .set("status", "NGO_ACCEPTED")
+                .set("claimedAt", claimedAt)
+                .set("scheduledPickupTime", scheduledPickupTime)
+                .set("pickupWindowStart", pickupWindowStart)
+                .set("pickupWindowEnd", pickupWindowEnd)
+                .set("routingNotes", routingNotes != null ? routingNotes.trim() : null);
         FindAndModifyOptions options = new FindAndModifyOptions().returnNew(true);
         FoodDonation savedDonation = mongoTemplate.findAndModify(query, update, options, FoodDonation.class);
 

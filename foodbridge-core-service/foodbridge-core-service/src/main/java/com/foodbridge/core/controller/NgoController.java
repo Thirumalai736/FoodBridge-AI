@@ -1,5 +1,6 @@
 package com.foodbridge.core.controller;
 
+import com.foodbridge.core.dto.FoodDonationResponseDTO;
 import com.foodbridge.core.entity.FoodDonation;
 import com.foodbridge.core.entity.Ngo;
 import com.foodbridge.core.service.DonationService;
@@ -32,8 +33,8 @@ public class NgoController {
     }
 
     @GetMapping("/ngo/{id}/available-donations")
-    public ResponseEntity<List<FoodDonation>> getAvailableDonationsForNgo(@PathVariable Long id) {
-        return ResponseEntity.ok(donationService.getAvailableDonations());
+    public ResponseEntity<List<FoodDonationResponseDTO>> getAvailableDonationsForNgo(@PathVariable Long id) {
+        return ResponseEntity.ok(donationService.getAvailableDonationsSanitizedDTO());
     }
 
     @GetMapping("/ngo/user/{userId}")

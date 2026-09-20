@@ -32,8 +32,15 @@ public class AuthServiceClient {
     @Autowired
     public AuthServiceClient(
             @Value("${foodbridge.auth-service.url:http://localhost:8081}") String authServiceUrl,
-            @Value("${foodbridge.internal.secret:fb_internal_secret_default_key_2026_secure}") String internalSecret) {
+            @Value("${foodbridge.internal.secret}") String internalSecret) {
         this(authServiceUrl, internalSecret, createDefaultRestTemplate(3000, 5000));
+    }
+
+    @jakarta.annotation.PostConstruct
+    public void validateSecret() {
+        if (internalSecret == null || internalSecret.getBytes(java.nio.charset.StandardCharsets.UTF_8).length < 32) {
+            throw new IllegalStateException("FATAL: INTERNAL_SERVICE_SECRET is missing or shorter than 32 bytes (256 bits)!");
+        }
     }
 
     // Package-private constructor for unit tests (e.g., injecting mock RestTemplate)

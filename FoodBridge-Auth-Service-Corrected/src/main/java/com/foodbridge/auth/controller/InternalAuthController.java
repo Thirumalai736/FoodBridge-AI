@@ -19,11 +19,18 @@ public class InternalAuthController {
 
     private final AppUserRepository userRepository;
 
-    @Value("${app.internal.secret:fb_internal_secret_default_key_2026_secure}")
+    @Value("${app.internal.secret}")
     private String internalSecret;
 
     public InternalAuthController(AppUserRepository userRepository) {
         this.userRepository = userRepository;
+    }
+
+    @jakarta.annotation.PostConstruct
+    public void validateSecret() {
+        if (internalSecret == null || internalSecret.getBytes(java.nio.charset.StandardCharsets.UTF_8).length < 32) {
+            throw new IllegalStateException("FATAL: INTERNAL_SERVICE_SECRET environment variable is missing or less than 32 bytes (256 bits)!");
+        }
     }
 
     @PostMapping("/introspect")
@@ -31,7 +38,10 @@ public class InternalAuthController {
             @RequestHeader(value = "X-Internal-Service-Key", required = false) String serviceKey,
             @RequestBody Map<String, Object> payload) {
 
-        if (serviceKey == null || !serviceKey.equals(internalSecret)) {
+        if (serviceKey == null || internalSecret == null ||
+                !java.security.MessageDigest.isEqual(
+                        serviceKey.getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                        internalSecret.getBytes(java.nio.charset.StandardCharsets.UTF_8))) {
             return ResponseEntity.status(403).body(Map.of(
                     "valid", false,
                     "active", false,

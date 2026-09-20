@@ -1,5 +1,6 @@
 package com.foodbridge.core.controller;
 
+import com.foodbridge.core.dto.FoodDonationResponseDTO;
 import com.foodbridge.core.entity.FoodDonation;
 import com.foodbridge.core.service.DonationService;
 import org.slf4j.Logger;
@@ -44,15 +45,15 @@ public class DonationController {
     }
 
     @GetMapping
-    public ResponseEntity<List<FoodDonation>> getAllDonations(Authentication authentication) {
+    public ResponseEntity<List<FoodDonationResponseDTO>> getAllDonations(Authentication authentication) {
         Long authUserId = getAuthUserId();
         boolean isAdmin = hasRole(authentication, "ADMIN");
-        return ResponseEntity.ok(donationService.getAllDonations(authUserId, isAdmin));
+        return ResponseEntity.ok(donationService.getAllDonationsDTO(authUserId, isAdmin));
     }
 
     @GetMapping("/available")
-    public ResponseEntity<List<FoodDonation>> getAvailableDonations() {
-        return ResponseEntity.ok(donationService.getAvailableDonationsSanitized());
+    public ResponseEntity<List<FoodDonationResponseDTO>> getAvailableDonations() {
+        return ResponseEntity.ok(donationService.getAvailableDonationsSanitizedDTO());
     }
 
     @GetMapping("/donor/{donorId}")
@@ -65,12 +66,14 @@ public class DonationController {
         if (!isAdmin && (authUserId == null || !authUserId.equals(donorId))) {
             return ResponseEntity.status(403).body(Map.of("message", "Forbidden: Cannot access another donor's donation history"));
         }
-        return ResponseEntity.ok(donationService.getDonationsByDonor(donorId));
+        return ResponseEntity.ok(donationService.getDonationsByDonorDTO(donorId, authUserId, isAdmin));
     }
 
     @GetMapping("/{id}")
-    public ResponseEntity<FoodDonation> getDonationById(@PathVariable Long id) {
-        return ResponseEntity.ok(donationService.getDonationById(id));
+    public ResponseEntity<FoodDonationResponseDTO> getDonationById(@PathVariable Long id, Authentication authentication) {
+        Long authUserId = getAuthUserId();
+        boolean isAdmin = hasRole(authentication, "ADMIN");
+        return ResponseEntity.ok(donationService.getDonationByIdDTO(id, authUserId, isAdmin));
     }
 
     @PostMapping("/create")
@@ -101,7 +104,16 @@ public class DonationController {
             donation.getPickupAddress() == null || donation.getPickupAddress().trim().isEmpty()) {
             return ResponseEntity.badRequest().body(Map.of("message", "Validation failed: Required food donation parameters missing or invalid."));
         }
-        return ResponseEntity.ok(donationService.createDonation(donation));
+
+        if (donation.getLatitude() == null || donation.getLongitude() == null ||
+            donation.getLatitude() < -90.0 || donation.getLatitude() > 90.0 ||
+            donation.getLongitude() < -180.0 || donation.getLongitude() > 180.0 ||
+            (Math.abs(donation.getLatitude()) < 0.0001 && Math.abs(donation.getLongitude()) < 0.0001)) {
+            return ResponseEntity.badRequest().body(Map.of("message", "Validation failed: Latitude must be between -90 and 90, Longitude between -180 and 180, and non-zero."));
+        }
+
+        FoodDonation created = donationService.createDonation(donation);
+        return ResponseEntity.ok(FoodDonationResponseDTO.fromEntity(created, true));
     }
 
     @PatchMapping("/{id}/status")
@@ -112,6 +124,8 @@ public class DonationController {
         String status = body != null && body.containsKey("status") ? String.valueOf(body.get("status")) : null;
         Long userId = getAuthUserId();
         String remarks = body != null && body.containsKey("remarks") ? String.valueOf(body.get("remarks")) : null;
+        String scheduledPickupTime = body != null && body.containsKey("scheduledPickupTime") ? String.valueOf(body.get("scheduledPickupTime")) : null;
+        String routingNotes = body != null && body.containsKey("routingNotes") ? String.valueOf(body.get("routingNotes")) : remarks;
 
         if (status != null) {
             String targetStatus = status.toUpperCase();
@@ -134,7 +148,9 @@ public class DonationController {
                 return ResponseEntity.status(403).body(Map.of("message", "Forbidden: Only NGO or ADMIN can confirm delivery/completion"));
             }
         }
-        return ResponseEntity.ok(donationService.updateStatus(id, status, userId, remarks));
+        FoodDonation updated = donationService.updateStatus(id, status, userId, remarks, scheduledPickupTime, routingNotes);
+        boolean isAdmin = hasRole(authentication, "ADMIN");
+        return ResponseEntity.ok(donationService.toDTO(updated, userId, isAdmin));
     }
 
     @PutMapping("/{id}/status")
@@ -157,7 +173,17 @@ public class DonationController {
         }
         Long userId = getAuthUserId();
         String remarks = body != null && body.containsKey("remarks") ? String.valueOf(body.get("remarks")) : "NGO Claim";
-        return ResponseEntity.ok(donationService.updateStatus(id, "NGO_ACCEPTED", userId, remarks));
+        String scheduledPickupTime = body != null && body.containsKey("scheduledPickupTime") ? String.valueOf(body.get("scheduledPickupTime")) : null;
+        String routingNotes = body != null && body.containsKey("routingNotes") ? String.valueOf(body.get("routingNotes")) : remarks;
+
+        if (scheduledPickupTime == null || scheduledPickupTime.trim().isEmpty()) {
+            return ResponseEntity.badRequest().body(Map.of("message", "Validation failed: scheduledPickupTime (ISO-8601 datetime) is required to claim a donation."));
+        }
+
+        FoodDonation donation = donationService.getDonationById(id);
+        FoodDonation claimed = donationService.claimDonationByNgo(donation, userId, scheduledPickupTime, routingNotes);
+        boolean isAdmin = hasRole(authentication, "ADMIN");
+        return ResponseEntity.ok(donationService.toDTO(claimed, userId, isAdmin));
     }
 
     @GetMapping("/{id}/tracking")
