@@ -73,6 +73,37 @@ export default function DonorDashboard() {
   const [dateFilterRange, setDateFilterRange] = useState("ALL");
   const [specificDateFilter, setSpecificDateFilter] = useState("");
 
+  const formatDonationId = (id) => {
+    if (id == null) return "#FB-NEW";
+    const str = String(id);
+    if (str.startsWith("#")) return str;
+    if (str.startsWith("FB-") || str.startsWith("DON-")) return `#${str}`;
+    const num = Number(id);
+    if (!isNaN(num) && num > 0) return `#FB-${100 + num}`;
+    return `#FB-${str.slice(-6).toUpperCase()}`;
+  };
+
+  const formatCategory = (cat) => {
+    if (!cat || typeof cat !== "string") return "General Food";
+    return cat.toLowerCase().replace(/_/g, " ");
+  };
+
+  const formatStatus = (status) => {
+    if (!status || typeof status !== "string") return "PENDING";
+    return status.replace(/_/g, " ");
+  };
+
+  const rawHistory = donorHistory;
+  const safeHistory = Array.isArray(rawHistory)
+    ? rawHistory
+    : Array.isArray(rawHistory?.content)
+    ? rawHistory.content
+    : Array.isArray(rawHistory?.donations)
+    ? rawHistory.donations
+    : Array.isArray(rawHistory?.data)
+    ? rawHistory.data
+    : [];
+
   const getDonationDateStr = (d) => {
     if (!d) return "";
     const raw = d.createdAt || d.preparedTime || d.date || "";
@@ -96,19 +127,20 @@ export default function DonorDashboard() {
     return "";
   };
 
-  const filteredHistory = (donorHistory || []).filter((d) => {
+  const filteredHistory = safeHistory.filter((d) => {
     if (!d) return false;
     if (searchTerm) {
       const query = searchTerm.toLowerCase();
       const foodNameStr = (d.foodName || "").toLowerCase();
       const nameMatch = foodNameStr.includes(query);
       const rawId = d.id != null ? String(d.id) : "";
-      const formattedId = `#FB-${100 + Number(d.id || 0)}`.toLowerCase();
+      const formattedId = formatDonationId(d.id).toLowerCase();
       const idMatch = formattedId.includes(query) || rawId.toLowerCase().includes(query);
       if (!nameMatch && !idMatch) return false;
     }
     if (categoryFilter !== "ALL") {
-      if (d.category !== categoryFilter) return false;
+      const cat = d.category || d.foodCategory || d.foodType || "";
+      if (cat !== categoryFilter) return false;
     }
     if (specificDateFilter) {
       const donorDateStr = getDonationDateStr(d);
@@ -245,7 +277,7 @@ export default function DonorDashboard() {
     }
         <div className="flex items-center justify-between text-[10px] text-slate-400 font-mono pt-1">
           <span>
-            Showing {filteredHistory.length} of {donorHistory.length} entries
+            Showing {filteredHistory.length} of {safeHistory.length} entries
           </span>
           {isFiltered && <span className="text-emerald-600 font-bold">
               Filters applied successfully
@@ -303,7 +335,16 @@ export default function DonorDashboard() {
     if (donorIdToFetch) {
       dispatch(setLoading(true));
       api.donations.getByDonor(donorIdToFetch).then((data) => {
-        dispatch(setDonorHistory(data));
+        const list = Array.isArray(data)
+          ? data
+          : Array.isArray(data?.content)
+          ? data.content
+          : Array.isArray(data?.donations)
+          ? data.donations
+          : Array.isArray(data?.data)
+          ? data.data
+          : [];
+        dispatch(setDonorHistory(list));
         dispatch(setLoading(false));
       }).catch((err) => {
         dispatch(setError(err.message || "Failed to load history"));
@@ -483,15 +524,15 @@ export default function DonorDashboard() {
     setChatInput("");
     dispatch(sendMessageThunk(text));
   };
-  const activeDonations = (donorHistory || []).filter((d) => d && d.status !== "COMPLETED" && d.status !== "CANCELLED");
-  const upcomingPickups = (donorHistory || []).filter((d) => d && (d.status === "ACCEPTED" || d.status === "PICKED_UP"));
-  const completedDonations = (donorHistory || []).filter((d) => d && d.status === "COMPLETED");
+  const activeDonations = safeHistory.filter((d) => d && d.status !== "COMPLETED" && d.status !== "CANCELLED");
+  const upcomingPickups = safeHistory.filter((d) => d && (d.status === "ACCEPTED" || d.status === "PICKED_UP"));
+  const completedDonations = safeHistory.filter((d) => d && d.status === "COMPLETED");
   const totalSavedWeight = completedDonations.reduce((acc, d) => acc + (Number(d?.quantityKg || d?.quantity || 0) || 0), 0);
   const todayStr = (/* @__PURE__ */ new Date()).toISOString().substring(0, 10);
-  const todayDonationsCount = (donorHistory || []).filter((d) => getDonationDateStr(d) === todayStr).length;
+  const todayDonationsCount = safeHistory.filter((d) => getDonationDateStr(d) === todayStr).length;
 
   // Real Dynamic Impact Calculations for authenticated donor
-  const realTotalFoodSavedKg = (donorHistory || []).reduce((acc, d) => {
+  const realTotalFoodSavedKg = safeHistory.reduce((acc, d) => {
     const qty = Number(d?.quantityKg || d?.quantity || d?.quantityPreparedKg || 0);
     return acc + (isNaN(qty) ? 0 : qty);
   }, 0);
@@ -499,15 +540,15 @@ export default function DonorDashboard() {
   const realMealsDistributed = Math.round(realTotalFoodSavedKg * 2.5);
   const realCo2SavedTons = (realTotalFoodSavedKg * 2.5) / 1000;
 
-  const totalDonationCount = donorHistory ? donorHistory.length : 0;
-  const divertedDonationsCount = (donorHistory || []).filter(
+  const totalDonationCount = safeHistory.length;
+  const divertedDonationsCount = safeHistory.filter(
     (d) => d && d.status !== "CANCELLED" && d.status !== "REJECTED"
   ).length;
   const realLandfillDiversionRate = totalDonationCount > 0 
     ? Math.round((divertedDonationsCount / totalDonationCount) * 100) 
     : 0;
 
-  const realCompletedCount = (donorHistory || []).filter(
+  const realCompletedCount = safeHistory.filter(
     (d) => d && (d.status === "COMPLETED" || d.status === "DELIVERED")
   ).length;
   const realEfficiencyGainText = totalDonationCount > 0
@@ -515,7 +556,7 @@ export default function DonorDashboard() {
     : "No data";
 
   const realCategoryShare = (() => {
-    if (!donorHistory || donorHistory.length === 0) return [];
+    if (!safeHistory || safeHistory.length === 0) return [];
     const catMap = {};
     const catLabels = {
       "COOKED_FOOD": "Cooked Meals",
@@ -535,7 +576,7 @@ export default function DonorDashboard() {
       "Packaged Food": "#6366F1"
     };
 
-    donorHistory.forEach((d) => {
+    safeHistory.forEach((d) => {
       if (!d) return;
       const rawCat = d.category || d.foodCategory || d.foodType || "Other";
       const label = catLabels[rawCat] || rawCat;
@@ -548,19 +589,19 @@ export default function DonorDashboard() {
     return Object.keys(catMap)
       .map((catName) => ({
         name: catName,
-        value: Number(catMap[catName].toFixed(1)),
+        value: Number((catMap[catName] || 0).toFixed(1)),
         color: catColors[catName] || fallbackColors[idx++ % fallbackColors.length]
       }))
       .filter((item) => item.value > 0);
   })();
 
   const realWeeklyTrendData = (() => {
-    if (!donorHistory || donorHistory.length === 0) return [];
+    if (!safeHistory || safeHistory.length === 0) return [];
     const dayTotals = { Mon: 0, Tue: 0, Wed: 0, Thu: 0, Fri: 0, Sat: 0, Sun: 0 };
     const dayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
     let hasValidData = false;
 
-    donorHistory.forEach((d) => {
+    safeHistory.forEach((d) => {
       if (!d) return;
       const dateStr = getDonationDateStr(d);
       if (dateStr) {
@@ -581,8 +622,8 @@ export default function DonorDashboard() {
     const order = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
     return order.map((day) => ({
       name: day,
-      actualDonated: Number(dayTotals[day].toFixed(1)),
-      co2PreventedKg: Number((dayTotals[day] * 2.5).toFixed(1))
+      actualDonated: Number((dayTotals[day] || 0).toFixed(1)),
+      co2PreventedKg: Number(((dayTotals[day] || 0) * 2.5).toFixed(1))
     }));
   })();
 
@@ -597,6 +638,53 @@ export default function DonorDashboard() {
   ];
   return <DashboardLayout user={user} activeTab={activeTab} setActiveTab={setActiveTab}>
       <div className="p-6 sm:p-8 space-y-8 max-w-7xl mx-auto w-full">
+        {error && (
+          <div role="alert" className="bg-rose-50 border border-rose-200 rounded-2xl p-4 flex items-center justify-between text-xs text-rose-700 shadow-3xs">
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 text-rose-500 shrink-0" />
+              <span>{error}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                dispatch(setError(null));
+                const donorIdToFetch = user?.id || user?.profileId;
+                if (donorIdToFetch) {
+                  dispatch(setLoading(true));
+                  api.donations.getByDonor(donorIdToFetch)
+                    .then((data) => {
+                      const list = Array.isArray(data)
+                        ? data
+                        : Array.isArray(data?.content)
+                        ? data.content
+                        : Array.isArray(data?.donations)
+                        ? data.donations
+                        : Array.isArray(data?.data)
+                        ? data.data
+                        : [];
+                      dispatch(setDonorHistory(list));
+                    })
+                    .catch((e) => {
+                      dispatch(setError(e.message || "Failed to reload donations"));
+                    })
+                    .finally(() => {
+                      dispatch(setLoading(false));
+                    });
+                }
+              }}
+              className="px-3 py-1 bg-rose-600 hover:bg-rose-700 text-white font-bold rounded-lg transition-colors cursor-pointer text-[11px]"
+            >
+              Retry
+            </button>
+          </div>
+        )}
+
+        {loading && safeHistory.length === 0 && (
+          <div className="bg-white border border-slate-200 rounded-3xl p-12 text-center space-y-3 shadow-3xs">
+            <div className="w-8 h-8 border-2 border-emerald-500 border-t-transparent rounded-full animate-spin mx-auto" />
+            <p className="text-xs font-bold text-slate-600 uppercase tracking-wider">Loading your donor dashboard...</p>
+          </div>
+        )}
         
         {
     /* 1. MAIN DASHBOARD OVERVIEW TAB */
@@ -653,11 +741,11 @@ export default function DonorDashboard() {
                 </div>
                 <div className="bg-slate-50/80 border border-slate-200/60 rounded-2xl p-3.5 text-center transition-all hover:bg-white hover:shadow-2xs">
                   <span className="text-[10px] uppercase tracking-wider font-extrabold text-slate-500 block">Meals Donated</span>
-                  <span className="text-xl sm:text-2xl font-black text-emerald-600">{Math.round(totalSavedWeight * 2.5)}</span>
+                  <span className="text-xl sm:text-2xl font-black text-emerald-600">{Math.round((totalSavedWeight || 0) * 2.5)}</span>
                 </div>
                 <div className="bg-slate-50/80 border border-slate-200/60 rounded-2xl p-3.5 text-center col-span-2 sm:col-span-1 transition-all hover:bg-white hover:shadow-2xs">
                   <span className="text-[10px] uppercase tracking-wider font-extrabold text-slate-500 block">Food Saved</span>
-                  <span className="text-xl sm:text-2xl font-black text-slate-900">{totalSavedWeight.toFixed(1)} <span className="text-xs font-normal text-slate-500">KG</span></span>
+                  <span className="text-xl sm:text-2xl font-black text-slate-900">{Number(totalSavedWeight || 0).toFixed(1)} <span className="text-xs font-normal text-slate-500">KG</span></span>
                 </div>
               </div>
             </div>
@@ -765,29 +853,35 @@ export default function DonorDashboard() {
                   </Link>
                 </div> : <div className="grid md:grid-cols-2 gap-4">
                   {activeDonations.map((d) => {
-    const etaText = d.status === "PICKED_UP" ? "15-20 mins" : d.status === "ACCEPTED" ? "25-35 mins" : "Awaiting pickup";
-    return <div key={d.id} className="bg-white border border-slate-200 rounded-3xl p-5 shadow-3xs flex flex-col justify-between hover:border-emerald-300 transition-all space-y-4">
+                    const statusVal = d?.status || "PENDING";
+                    const etaText = statusVal === "PICKED_UP" ? "15-20 mins" : statusVal === "ACCEPTED" ? "25-35 mins" : "Awaiting pickup";
+                    const categoryText = formatCategory(d?.category || d?.foodCategory || d?.foodType);
+                    const statusText = formatStatus(statusVal);
+                    const qtyDisplay = Number(d?.quantityKg || d?.quantity || 0).toFixed(1);
+                    const donationIdDisplay = formatDonationId(d?.id);
+
+                    return <div key={d?.id || Math.random()} className="bg-white border border-slate-200 rounded-3xl p-5 shadow-3xs flex flex-col justify-between hover:border-emerald-300 transition-all space-y-4">
                         <div className="flex items-start justify-between gap-3">
                           <div>
-                            <span className="text-[10px] font-mono text-slate-400 font-bold uppercase">#FB-{100 + d.id}</span>
-                            <h3 className="font-black text-slate-900 text-base">{d.foodName}</h3>
+                            <span className="text-[10px] font-mono text-slate-400 font-bold uppercase">{donationIdDisplay}</span>
+                            <h3 className="font-black text-slate-900 text-base">{d?.foodName || "Food Donation"}</h3>
                             <span className="text-xs font-semibold text-emerald-600 bg-emerald-50 border border-emerald-100 px-2.5 py-0.5 rounded-full inline-block mt-1">
-                              {d.quantityKg} KG • {d.category.toLowerCase().replace("_", " ")}
+                              {qtyDisplay} KG • {categoryText}
                             </span>
                           </div>
-                          <span className={`px-3 py-1 rounded-full text-[10px] font-black border uppercase tracking-wider shrink-0 ${d.status === "PENDING" ? "bg-amber-50 border-amber-200 text-amber-800" : d.status === "ACCEPTED" ? "bg-blue-50 border-blue-200 text-blue-800" : d.status === "PICKED_UP" ? "bg-purple-50 border-purple-200 text-purple-800" : "bg-slate-100 border-slate-200 text-slate-700"}`}>
-                            {d.status.replace("_", " ")}
+                          <span className={`px-3 py-1 rounded-full text-[10px] font-black border uppercase tracking-wider shrink-0 ${statusVal === "PENDING" ? "bg-amber-50 border-amber-200 text-amber-800" : statusVal === "ACCEPTED" ? "bg-blue-50 border-blue-200 text-blue-800" : statusVal === "PICKED_UP" ? "bg-purple-50 border-purple-200 text-purple-800" : "bg-slate-100 border-slate-200 text-slate-700"}`}>
+                            {statusText}
                           </span>
                         </div>
 
                         <div className="grid grid-cols-3 gap-2 bg-slate-50 border border-slate-100 rounded-2xl p-3 text-xs font-medium">
                           <div>
                             <span className="text-[10px] text-slate-400 block uppercase font-bold">Assigned NGO</span>
-                            <span className="font-bold text-slate-800 truncate block">{d.ngoName || "Matching NGO..."}</span>
+                            <span className="font-bold text-slate-800 truncate block">{d?.ngoName || d?.claimedNgoName || "Matching NGO..."}</span>
                           </div>
                           <div>
                             <span className="text-[10px] text-slate-400 block uppercase font-bold">Volunteer</span>
-                            <span className="font-bold text-slate-800 truncate block">{d.volunteerName || "Courier Assigned"}</span>
+                            <span className="font-bold text-slate-800 truncate block">{d?.volunteerName || "Courier Assigned"}</span>
                           </div>
                           <div>
                             <span className="text-[10px] text-slate-400 block uppercase font-bold">ETA</span>
@@ -797,15 +891,15 @@ export default function DonorDashboard() {
 
                         <div className="flex justify-end pt-1">
                           <Link
-      to={`/donor/donation-details/${d.id}`}
-      className="w-full sm:w-auto bg-slate-900 hover:bg-slate-800 text-white text-xs font-extrabold px-4 py-2.5 rounded-xl transition-all inline-flex items-center justify-center gap-1.5 shadow-3xs cursor-pointer"
-    >
+                            to={`/donor/donation-details/${d?.id}`}
+                            className="w-full sm:w-auto bg-slate-900 hover:bg-slate-800 text-white text-xs font-extrabold px-4 py-2.5 rounded-xl transition-all inline-flex items-center justify-center gap-1.5 shadow-3xs cursor-pointer"
+                          >
                             <span>Track Live</span>
                             <ArrowRight className="w-3.5 h-3.5" />
                           </Link>
                         </div>
                       </div>;
-  })}
+                  })}
                 </div>}
             </div>
 
@@ -900,16 +994,16 @@ export default function DonorDashboard() {
                     </div>
                     <div>
                       <span className="text-[10px] text-slate-400 uppercase font-bold block">Volunteer Courier</span>
-                      <span className="font-extrabold text-emerald-600">{activeDonations[0].volunteerName || "Rahul Kumar (Courier)"}</span>
+                      <span className="font-extrabold text-emerald-600">{activeDonations[0]?.volunteerName || "Rahul Kumar (Courier)"}</span>
                     </div>
                     <div>
                       <span className="text-[10px] text-slate-400 uppercase font-bold block">Assigned NGO</span>
-                      <span className="font-extrabold text-slate-900">{activeDonations[0].ngoName || "Annapurna Food Rescue"}</span>
+                      <span className="font-extrabold text-slate-900">{activeDonations[0]?.ngoName || activeDonations[0]?.claimedNgoName || "Annapurna Food Rescue"}</span>
                     </div>
                     <div>
                       <span className="text-[10px] text-slate-400 uppercase font-bold block">Current Route & ETA</span>
                       <span className="font-extrabold text-purple-600">
-                        {activeDonations[0].status === "PICKED_UP" ? "In Transit \u2014 ETA ~15 mins" : "En Route to Pickup \u2014 ETA ~20 mins"}
+                        {activeDonations[0]?.status === "PICKED_UP" ? "In Transit \u2014 ETA ~15 mins" : "En Route to Pickup \u2014 ETA ~20 mins"}
                       </span>
                     </div>
                   </div>
@@ -1113,21 +1207,21 @@ export default function DonorDashboard() {
                       <div className="bg-white border border-slate-200 rounded-3xl p-6 shadow-3xs">
                         <span className="text-[9px] text-slate-400 font-bold uppercase tracking-wider">Weekly Predicted Surplus</span>
                         <span className="block text-3xl font-black text-slate-900 mt-2">
-                          {donorHistory.length > 0 ? (totalSavedWeight * 0.35).toFixed(1) : "0.0"} <span className="text-sm font-semibold">KG</span>
+                          {safeHistory.length > 0 ? Number((totalSavedWeight || 0) * 0.35).toFixed(1) : "0.0"} <span className="text-sm font-semibold">KG</span>
                         </span>
                         <span className="text-[10px] text-slate-400 block mt-1">Calculated from authenticated donor history</span>
                       </div>
                       <div className="bg-white border border-slate-200 rounded-3xl p-6 shadow-3xs">
                         <span className="text-[9px] text-slate-400 font-bold uppercase tracking-wider">Model Confidence Factor</span>
                         <span className="block text-3xl font-black text-emerald-600 mt-2">
-                          {donorHistory.length > 5 ? "94.2%" : donorHistory.length > 0 ? "88.5%" : "75.0%"} <span className="text-sm font-semibold">R²</span>
+                          {safeHistory.length > 5 ? "94.2%" : safeHistory.length > 0 ? "88.5%" : "75.0%"} <span className="text-sm font-semibold">R²</span>
                         </span>
-                        <span className="text-[10px] text-slate-400 block mt-1">Verified against {donorHistory.length} active donation logs</span>
+                        <span className="text-[10px] text-slate-400 block mt-1">Verified against {safeHistory.length} active donation logs</span>
                       </div>
                       <div className="bg-white border border-slate-200 rounded-3xl p-6 shadow-3xs">
                         <span className="text-[9px] text-slate-400 font-bold uppercase tracking-wider">Active Recommendation Status</span>
                         <span className="block text-3xl font-black text-indigo-600 mt-2">
-                          {donorHistory.length > 0 ? "Optimal" : "Pending Logs"}
+                          {safeHistory.length > 0 ? "Optimal" : "Pending Logs"}
                         </span>
                         <span className="text-[10px] text-slate-400 block mt-1">Surplus monitoring active</span>
                       </div>
@@ -1296,7 +1390,7 @@ export default function DonorDashboard() {
             <div className="bg-white border border-slate-200 rounded-3xl p-6 shadow-3xs">
               <h3 className="font-extrabold text-xs uppercase text-slate-950 tracking-wider pb-4">Surplus post list ledger</h3>
               
-              {loading ? <div className="p-12 text-center text-slate-400 text-xs font-mono animate-pulse">Retrieving database transactions...</div> : donorHistory.length === 0 ? <div className="p-12 text-center text-slate-500 space-y-3">
+              {loading ? <div className="p-12 text-center text-slate-400 text-xs font-mono animate-pulse">Retrieving database transactions...</div> : safeHistory.length === 0 ? <div className="p-12 text-center text-slate-500 space-y-3">
                   <p className="font-bold text-sm text-slate-900">No active surplus batches registered.</p>
                   <p className="text-xs text-slate-400 max-w-sm mx-auto">
                     Submit a surplus batch to track physical transport corridors on other terminals.
@@ -1325,32 +1419,40 @@ export default function DonorDashboard() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {filteredHistory.map((d) => <tr key={d.id} className="hover:bg-slate-50/45 transition-colors">
-                          <td className="px-6 py-4 font-mono font-bold text-slate-400">#FB-{100 + d.id}</td>
-                          <td className="px-6 py-4">
-                            <div className="font-bold text-slate-950">{d.foodName}</div>
-                            <span className="text-[10px] text-slate-500 capitalize">{d.category.toLowerCase().replace("_", " ")}</span>
-                          </td>
-                          <td className="px-6 py-4 font-mono font-bold text-slate-900">{d.quantityKg} KG</td>
-                          <td className="px-6 py-4">
-                            <span className="inline-flex items-center gap-1 font-mono font-bold text-[10px] text-emerald-600 bg-emerald-50 border border-emerald-100 rounded px-2 py-0.5 uppercase">
-                              <ShieldCheck className="w-3.5 h-3.5" /> Approved Safe
-                            </span>
-                          </td>
-                          <td className="px-6 py-4">
-                            <span className={`px-2.5 py-1 rounded-full text-[9px] font-bold border uppercase inline-block ${d.status === "PENDING" ? "bg-orange-50 border-orange-100 text-orange-700" : d.status === "ACCEPTED" ? "bg-blue-50 border-blue-100 text-blue-700" : d.status === "PICKED_UP" ? "bg-purple-50 border-purple-100 text-purple-700" : d.status === "COMPLETED" ? "bg-green-50 border-green-150 text-green-700" : "bg-red-50 border-red-100 text-red-700"}`}>
-                              {d.status}
-                            </span>
-                          </td>
-                          <td className="px-6 py-4 text-right">
-                            <Link
-    to={`/donor/donation-details/${d.id}`}
-    className="bg-slate-100 hover:bg-slate-200 text-slate-800 px-3 py-1.5 rounded-xl font-bold transition-all text-[10px]"
-  >
-                              Inspect details
-                            </Link>
-                          </td>
-                        </tr>)}
+                      {filteredHistory.map((d) => {
+                        const donationIdDisplay = formatDonationId(d?.id);
+                        const categoryText = formatCategory(d?.category || d?.foodCategory || d?.foodType);
+                        const statusVal = d?.status || "PENDING";
+                        const statusText = formatStatus(statusVal);
+                        const qtyDisplay = Number(d?.quantityKg || d?.quantity || 0).toFixed(1);
+
+                        return <tr key={d?.id || Math.random()} className="hover:bg-slate-50/45 transition-colors">
+                            <td className="px-6 py-4 font-mono font-bold text-slate-400">{donationIdDisplay}</td>
+                            <td className="px-6 py-4">
+                              <div className="font-bold text-slate-950">{d?.foodName || "Food Donation"}</div>
+                              <span className="text-[10px] text-slate-500 capitalize">{categoryText}</span>
+                            </td>
+                            <td className="px-6 py-4 font-mono font-bold text-slate-900">{qtyDisplay} KG</td>
+                            <td className="px-6 py-4">
+                              <span className="inline-flex items-center gap-1 font-mono font-bold text-[10px] text-emerald-600 bg-emerald-50 border border-emerald-100 rounded px-2 py-0.5 uppercase">
+                                <ShieldCheck className="w-3.5 h-3.5" /> Approved Safe
+                              </span>
+                            </td>
+                            <td className="px-6 py-4">
+                              <span className={`px-2.5 py-1 rounded-full text-[9px] font-bold border uppercase inline-block ${statusVal === "PENDING" ? "bg-orange-50 border-orange-100 text-orange-700" : statusVal === "ACCEPTED" ? "bg-blue-50 border-blue-100 text-blue-700" : statusVal === "PICKED_UP" ? "bg-purple-50 border-purple-100 text-purple-700" : statusVal === "COMPLETED" ? "bg-green-50 border-green-150 text-green-700" : "bg-red-50 border-red-100 text-red-700"}`}>
+                                {statusText}
+                              </span>
+                            </td>
+                            <td className="px-6 py-4 text-right">
+                              <Link
+                                to={`/donor/donation-details/${d?.id}`}
+                                className="bg-slate-100 hover:bg-slate-200 text-slate-800 px-3 py-1.5 rounded-xl font-bold transition-all text-[10px]"
+                              >
+                                Inspect details
+                              </Link>
+                            </td>
+                          </tr>;
+                      })}
                     </tbody>
                   </table>
                 </div>}
@@ -1447,7 +1549,7 @@ export default function DonorDashboard() {
         {
     /* 5. VOLUNTEERS LIVE TRACKING TAB */
   }
-        {activeTab === "volunteers" && <DonorVolunteerTracking donorHistory={donorHistory} />}
+        {activeTab === "volunteers" && <DonorVolunteerTracking donorHistory={safeHistory} />}
 
         {
     /* 6. ANALYTICS GRAPHS TAB */

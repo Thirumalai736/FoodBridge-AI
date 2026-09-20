@@ -469,9 +469,11 @@ export default function AddDonationPage() {
         }
       };
       const result = await api.donations.create(payload);
-      const createdDonation = result.donation || result;
-      dispatch(addDonationToHistory(createdDonation));
-      navigate(`/donor/donation-details/${createdDonation.id}`);
+      const createdDonation = result?.donation || result?.data || result;
+      if (createdDonation) {
+        dispatch(addDonationToHistory(createdDonation));
+      }
+      navigate("/donor");
     } catch (err) {
       setErrorMessage(err.message || "Failed to submit food donation.");
     } finally {

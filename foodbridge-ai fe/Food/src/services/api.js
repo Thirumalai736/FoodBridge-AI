@@ -372,7 +372,12 @@ export const api = {
       if (!resolvedId) {
         throw new Error("Authenticated donor ID is required to fetch donation history.");
       }
-      return await request(`/api/donations/donor/${resolvedId}`);
+      const res = await request(`/api/donations/donor/${resolvedId}`);
+      if (Array.isArray(res)) return res;
+      if (Array.isArray(res?.content)) return res.content;
+      if (Array.isArray(res?.donations)) return res.donations;
+      if (Array.isArray(res?.data)) return res.data;
+      return [];
     },
 
     async getById(id) {

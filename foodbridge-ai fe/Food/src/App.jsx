@@ -6,6 +6,7 @@ import { motion, AnimatePresence } from "motion/react";
 import Navbar from "./components/Navbar";
 import ChatWidget from "./components/chatbot/ChatWidget";
 import ProtectedRoute from "./components/security/ProtectedRoute";
+import ErrorBoundary from "./components/common/ErrorBoundary";
 
 const HomePage = lazy(() => import("./pages/HomePage"));
 const AboutPage = lazy(() => import("./pages/AboutPage"));
@@ -51,83 +52,88 @@ function AppContent() {
       <main className="flex-grow flex flex-col">
         <AnimatePresence mode="wait">
           <Suspense fallback={<PageLoader />}>
-            <Routes location={location}>
-              {
+            <ErrorBoundary>
+              <Routes location={location}>
+                {
     /* Public Routes */
   }
-              <Route path="/" element={<HomePage />} />
-              <Route path="/about" element={<AboutPage />} />
-              <Route path="/faq" element={<FAQPage />} />
-              <Route path="/contact" element={<ContactPage />} />
-              <Route path="/login" element={<LoginPage />} />
-              <Route path="/register" element={<RegisterPage />} />
-              <Route path="/forgot-password" element={<ForgotPasswordPage />} />
-              <Route path="/verify-otp" element={<OTPVerificationPage />} />
-              <Route path="/reset-password" element={<ResetPasswordPage />} />
+                <Route path="/" element={<HomePage />} />
+                <Route path="/about" element={<AboutPage />} />
+                <Route path="/faq" element={<FAQPage />} />
+                <Route path="/contact" element={<ContactPage />} />
+                <Route path="/login" element={<LoginPage />} />
+                <Route path="/register" element={<RegisterPage />} />
+                <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+                <Route path="/verify-otp" element={<OTPVerificationPage />} />
+                <Route path="/reset-password" element={<ResetPasswordPage />} />
 
-              {
+                {
     /* Donor Portal Routes */
   }
-              <Route path="/donor" element={
-                <ProtectedRoute allowedRoles={["DONOR", "ADMIN"]}>
-                  <DonorDashboard />
-                </ProtectedRoute>
-              } />
-              <Route path="/donor/donations" element={
-                <ProtectedRoute allowedRoles={["DONOR", "ADMIN"]}>
-                  <DonorDashboard />
-                </ProtectedRoute>
-              } />
-              <Route path="/donor/add-donation" element={
-                <ProtectedRoute allowedRoles={["DONOR", "ADMIN"]}>
-                  <AddDonationPage />
-                </ProtectedRoute>
-              } />
-              <Route path="/donor/donation-details/:id" element={
-                <ProtectedRoute allowedRoles={["DONOR", "NGO", "ADMIN"]}>
-                  <DonationDetailsPage />
-                </ProtectedRoute>
-              } />
+                <Route path="/donor" element={
+                  <ProtectedRoute allowedRoles={["DONOR", "ADMIN"]}>
+                    <DonorDashboard />
+                  </ProtectedRoute>
+                } />
+                <Route path="/donor/donations" element={
+                  <ProtectedRoute allowedRoles={["DONOR", "ADMIN"]}>
+                    <DonorDashboard />
+                  </ProtectedRoute>
+                } />
+                <Route path="/donor/add-donation" element={
+                  <ProtectedRoute allowedRoles={["DONOR", "ADMIN"]}>
+                    <AddDonationPage />
+                  </ProtectedRoute>
+                } />
+                <Route path="/donor/donation-details/:id" element={
+                  <ProtectedRoute allowedRoles={["DONOR", "NGO", "ADMIN"]}>
+                    <DonationDetailsPage />
+                  </ProtectedRoute>
+                } />
 
-              {
+                {
     /* NGO Portal Routes */
   }
-              <Route path="/ngo" element={
-                <ProtectedRoute allowedRoles={["NGO", "ADMIN"]}>
-                  <NgoDashboard />
-                </ProtectedRoute>
-              } />
-              <Route path="/ngo/donation-details/:id" element={
-                <ProtectedRoute allowedRoles={["NGO", "ADMIN"]}>
-                  <DonationDetailsPage />
-                </ProtectedRoute>
-              } />
+                <Route path="/ngo" element={
+                  <ProtectedRoute allowedRoles={["NGO", "ADMIN"]}>
+                    <NgoDashboard />
+                  </ProtectedRoute>
+                } />
+                <Route path="/ngo/donation-details/:id" element={
+                  <ProtectedRoute allowedRoles={["NGO", "ADMIN"]}>
+                    <DonationDetailsPage />
+                  </ProtectedRoute>
+                } />
 
-              {
+                {
     /* Volunteer Portal Routes */
   }
-              <Route path="/volunteer/dashboard" element={
-                <ProtectedRoute allowedRoles={["VOLUNTEER", "ADMIN"]}>
-                  <VolunteerDashboard />
-                </ProtectedRoute>
-              } />
-              <Route path="/volunteer" element={<Navigate to="/volunteer/dashboard" replace />} />
+                <Route path="/volunteer" element={
+                  <ProtectedRoute allowedRoles={["VOLUNTEER", "ADMIN"]}>
+                    <VolunteerDashboard />
+                  </ProtectedRoute>
+                } />
+                <Route path="/volunteer/donation-details/:id" element={
+                  <ProtectedRoute allowedRoles={["VOLUNTEER", "ADMIN"]}>
+                    <DonationDetailsPage />
+                  </ProtectedRoute>
+                } />
 
-              {
-    /* Administrator Panel Routes */
+                {
+    /* Admin Portal Routes */
   }
-              <Route path="/admin/dashboard" element={
-                <ProtectedRoute allowedRoles={["ADMIN"]}>
-                  <AdminDashboard />
-                </ProtectedRoute>
-              } />
-              <Route path="/admin" element={<Navigate to="/admin/dashboard" replace />} />
+                <Route path="/admin" element={
+                  <ProtectedRoute allowedRoles={["ADMIN"]}>
+                    <AdminDashboard />
+                  </ProtectedRoute>
+                } />
 
-              {
+                {
     /* Wildcard Fallback */
   }
-              <Route path="*" element={<Navigate to="/" replace />} />
-            </Routes>
+                <Route path="*" element={<Navigate to="/" replace />} />
+              </Routes>
+            </ErrorBoundary>
           </Suspense>
         </AnimatePresence>
       </main>

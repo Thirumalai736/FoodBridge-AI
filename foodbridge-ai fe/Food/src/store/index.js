@@ -86,10 +86,42 @@ export const donationsSlice = createSlice({
       state.availableDonations = action.payload;
     },
     setDonorHistory(state, action) {
-      state.donorHistory = action.payload;
+      const raw = action.payload;
+      const list = Array.isArray(raw)
+        ? raw
+        : Array.isArray(raw?.content)
+        ? raw.content
+        : Array.isArray(raw?.donations)
+        ? raw.donations
+        : Array.isArray(raw?.data)
+        ? raw.data
+        : [];
+      const seen = new Set();
+      state.donorHistory = list.filter((item) => {
+        if (!item) return false;
+        const id = item.id;
+        if (id != null) {
+          if (seen.has(id)) return false;
+          seen.add(id);
+        }
+        return true;
+      });
     },
     addDonationToHistory(state, action) {
-      state.donorHistory.unshift(action.payload);
+      const item = action.payload;
+      if (!item) return;
+      if (!Array.isArray(state.donorHistory)) {
+        state.donorHistory = [];
+      }
+      const id = item.id;
+      if (id != null) {
+        const idx = state.donorHistory.findIndex((d) => d?.id === id);
+        if (idx >= 0) {
+          state.donorHistory[idx] = { ...state.donorHistory[idx], ...item };
+          return;
+        }
+      }
+      state.donorHistory.unshift(item);
     },
     setSelectedDonationDetail(state, action) {
       state.selectedDonationDetail = action.payload;

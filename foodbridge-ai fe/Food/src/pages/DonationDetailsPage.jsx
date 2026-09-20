@@ -534,7 +534,7 @@ export default function DonationDetailsPage() {
                       {index < trackingLogs.length - 1 && <span className="w-0.5 h-10 bg-slate-150 block mt-1" />}
                     </div>
                     <div className="space-y-1">
-                      <span className="font-extrabold text-slate-800 uppercase text-[10px] tracking-wider block">{log.checkpointStatus.replace("_", " ")}</span>
+                      <span className="font-extrabold text-slate-800 uppercase text-[10px] tracking-wider block">{(log.checkpointStatus || "UPDATE").replace(/_/g, " ")}</span>
                       <p className="text-slate-500 text-[11px] leading-relaxed">{log.remarks}</p>
                       <span className="text-[10px] text-slate-400 font-mono block">{safeDate(log.loggedAt)}</span>
                     </div>

@@ -19,18 +19,19 @@ import {
   Plus
 } from "lucide-react";
 export default function DonorVolunteerTracking({ donorHistory }) {
-  const activeDonations = donorHistory.filter(
-    (d) => d.status !== "COMPLETED" && d.status !== "CANCELLED"
+  const safeHistory = Array.isArray(donorHistory) ? donorHistory : [];
+  const activeDonations = safeHistory.filter(
+    (d) => d && d.status !== "COMPLETED" && d.status !== "CANCELLED"
   );
   const [selectedDonationId, setSelectedDonationId] = useState(
-    activeDonations.length > 0 ? activeDonations[0].id : null
+    activeDonations.length > 0 ? activeDonations[0]?.id : null
   );
   useEffect(() => {
-    if (activeDonations.length > 0 && (!selectedDonationId || !activeDonations.some((d) => d.id === selectedDonationId))) {
-      setSelectedDonationId(activeDonations[0].id);
+    if (activeDonations.length > 0 && (!selectedDonationId || !activeDonations.some((d) => d?.id === selectedDonationId))) {
+      setSelectedDonationId(activeDonations[0]?.id);
     }
   }, [donorHistory]);
-  const activeDonation = activeDonations.find((d) => d.id === selectedDonationId) || activeDonations[0];
+  const activeDonation = activeDonations.find((d) => d?.id === selectedDonationId) || activeDonations[0];
   const [donationDetail, setDonationDetail] = useState(null);
   const [assignedVolunteer, setAssignedVolunteer] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -255,9 +256,11 @@ export default function DonorVolunteerTracking({ donorHistory }) {
           </div>
           <div>
             <div className="flex items-center gap-2">
-              <span className="font-mono text-[10px] text-slate-400 font-bold uppercase">#FB-{100 + currentDonation.id}</span>
+              <span className="font-mono text-[10px] text-slate-400 font-bold uppercase">
+                {currentDonation?.id ? (String(currentDonation.id).startsWith("DON-") || String(currentDonation.id).startsWith("#") ? String(currentDonation.id) : `#FB-${currentDonation.id}`) : "#FB-DONATION"}
+              </span>
               <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-slate-100 text-slate-700">
-                {currentDonation.category.replace("_", " ")}
+                {(currentDonation?.category || currentDonation?.foodCategory || "General Food").replace(/_/g, " ")}
               </span>
             </div>
             <h2 className="text-base font-black text-slate-900">{currentDonation.foodName}</h2>
@@ -311,7 +314,7 @@ export default function DonorVolunteerTracking({ donorHistory }) {
               <div className="bg-slate-50/80 border border-slate-200/60 rounded-2xl p-4 text-center">
                 <span className="text-[10px] uppercase font-extrabold text-slate-400 block mb-1">Donation Status</span>
                 <span className="text-xs font-black text-amber-700 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-full inline-block">
-                  {currentDonation.status.replace("_", " ")}
+                  {(currentDonation?.status || "PENDING").replace(/_/g, " ")}
                 </span>
               </div>
 
