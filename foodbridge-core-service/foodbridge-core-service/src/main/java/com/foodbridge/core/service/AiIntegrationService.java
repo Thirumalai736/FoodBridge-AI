@@ -21,12 +21,19 @@ public class AiIntegrationService {
     private String geminiApiUrl;
 
     private final RestTemplate restTemplate;
+    private final com.foodbridge.core.client.AiServiceClient aiServiceClient;
 
     public AiIntegrationService() {
+        this(null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public AiIntegrationService(@org.springframework.beans.factory.annotation.Autowired(required = false) com.foodbridge.core.client.AiServiceClient aiServiceClient) {
         org.springframework.http.client.SimpleClientHttpRequestFactory factory = new org.springframework.http.client.SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(3000);
         factory.setReadTimeout(5000);
         this.restTemplate = new RestTemplate(factory);
+        this.aiServiceClient = aiServiceClient;
     }
 
     public Map<String, Object> predictSurplusAndFreshness(String foodName, Double quantityKg, String category, String preparedTime) {
@@ -58,6 +65,17 @@ public class AiIntegrationService {
 
     @SuppressWarnings("unchecked")
     public String generateChatbotResponse(String prompt) {
+        // Delegate to separate AI Service (:8083) if available
+        if (aiServiceClient != null) {
+            try {
+                String aiReply = aiServiceClient.generateChatbotResponse(prompt, null, "USER");
+                if (aiReply != null && !aiReply.isBlank()) {
+                    return aiReply;
+                }
+            } catch (Exception e) {
+                log.warn("AI Service chatbot delegation failed: {}. Falling back.", e.getMessage());
+            }
+        }
         if (geminiApiKey != null && !geminiApiKey.isBlank()) {
             try {
                 String url = geminiApiUrl + "?key=" + geminiApiKey;

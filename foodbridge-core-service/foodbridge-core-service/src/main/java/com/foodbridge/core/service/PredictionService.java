@@ -22,6 +22,7 @@ public class PredictionService {
 
     private final PredictionLogRepository predictionLogRepository;
     private final FoodDonationRepository donationRepository;
+    private final com.foodbridge.core.client.AiServiceClient aiServiceClient;
 
     // Model weights and metrics
     private final AtomicReference<ModelMetricsDTO> currentMetrics = new AtomicReference<>();
@@ -29,8 +30,16 @@ public class PredictionService {
     private double intercept = 0.0;
 
     public PredictionService(PredictionLogRepository predictionLogRepository, FoodDonationRepository donationRepository) {
+        this(predictionLogRepository, donationRepository, null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public PredictionService(PredictionLogRepository predictionLogRepository,
+                             FoodDonationRepository donationRepository,
+                             @org.springframework.beans.factory.annotation.Autowired(required = false) com.foodbridge.core.client.AiServiceClient aiServiceClient) {
         this.predictionLogRepository = predictionLogRepository;
         this.donationRepository = donationRepository;
+        this.aiServiceClient = aiServiceClient;
     }
 
     @PostConstruct
@@ -218,12 +227,45 @@ public class PredictionService {
         }
         int guests = request.getGuestCount() != null && request.getGuestCount() > 0 ? request.getGuestCount() : (int) Math.round(request.getQuantityPreparedKg() * 2.5);
 
+        // Delegate to separate AI Service (:8083) if available
+        if (aiServiceClient != null) {
+            try {
+                PredictionResponseDTO aiResp = aiServiceClient.predictSurplus(request);
+                if (aiResp != null && aiResp.getPredictedLeftoverQuantityKg() != null) {
+                    // Persist to PredictionLog
+                    try {
+                        PredictionLog logEntity = new PredictionLog();
+                        logEntity.setId(UUID.randomUUID().getMostSignificantBits() & Long.MAX_VALUE);
+                        logEntity.setDonorId(request.getDonorId() != null ? request.getDonorId() : authUserId);
+                        logEntity.setEventType(request.getEventType());
+                        logEntity.setGuestCount(guests);
+                        logEntity.setQuantityPreparedKg(request.getQuantityPreparedKg());
+                        logEntity.setFoodCategory(request.getFoodCategory());
+                        logEntity.setMealType(request.getMealType());
+                        logEntity.setDayOfWeek(request.getDayOfWeek());
+                        logEntity.setPredictedLeftoverQuantityKg(aiResp.getPredictedLeftoverQuantityKg());
+                        logEntity.setWasteRiskScore(aiResp.getWasteRiskScore());
+                        logEntity.setConfidenceScore(aiResp.getConfidenceScore());
+                        logEntity.setRecommendation(aiResp.getRecommendation());
+                        logEntity.setModelVersion(aiResp.getModelVersion());
+                        logEntity.setCreatedAt(LocalDateTime.now());
+                        predictionLogRepository.save(logEntity);
+                    } catch (Exception e) {
+                        log.debug("Could not persist prediction log: {}", e.getMessage());
+                    }
+                    return aiResp;
+                }
+            } catch (Exception e) {
+                log.warn("AI Service prediction delegation failed: {}. Falling back to local engine.", e.getMessage());
+            }
+        }
+
         double predictedQty = Math.round(predictRaw(request.getQuantityPreparedKg(), guests, request.getEventType(), request.getMealType(), request.getDayOfWeek()) * 10.0) / 10.0;
         double surplusRatio = predictedQty / request.getQuantityPreparedKg();
         double wasteRiskScore = Math.min(98.0, Math.max(8.0, Math.round(surplusRatio * 220.0)));
 
         // Confidence score calibrated to model's R-squared and feature stability
-        ModelMetricsDTO metrics = getMetrics();
+        ModelMetricsDTO metrics = getLocalMetrics();
         double baseConfidence = metrics != null && metrics.getRSquared() != null ? metrics.getRSquared() * 100.0 : 92.0;
         double confidence = Math.min(97.5, Math.max(78.0, Math.round((baseConfidence - (guests > 500 ? 4.0 : 0.0)) * 10.0) / 10.0));
 
@@ -269,6 +311,20 @@ public class PredictionService {
     }
 
     public ModelMetricsDTO getMetrics() {
+        if (aiServiceClient != null) {
+            try {
+                ModelMetricsDTO aiMetrics = aiServiceClient.getMetrics();
+                if (aiMetrics != null) {
+                    return aiMetrics;
+                }
+            } catch (Exception e) {
+                log.warn("Could not fetch metrics from AI Service: {}. Falling back to local metrics.", e.getMessage());
+            }
+        }
+        return getLocalMetrics();
+    }
+
+    private ModelMetricsDTO getLocalMetrics() {
         ModelMetricsDTO m = currentMetrics.get();
         if (m == null) {
             trainModel();

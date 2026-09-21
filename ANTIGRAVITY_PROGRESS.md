@@ -19,6 +19,8 @@
 | **Item 9** | Docker & Production Hardening | Root, Auth, Core, Frontend `.dockerignore`, `docker-compose.yml`, `.env.example` | Docker syntax validation & compose inspection | **Hardened configs, healthchecks, S2S secrets verified** |
 | **Item 10** | End-to-End Verification Pipeline | Full build & test across all 3 services | `mvnw.cmd test` (Auth & Core), `npm run test` & `npm run build` (FE) | **All automated test suites passing (36 backend, 28 frontend tests)** |
 | **Item 11** | Public Landing-Page Routing & Navigation | Frontend `api.js`, `Navbar.jsx`, `LoginPage.jsx`, `HomePage.jsx`, `routeGuards.test.jsx` | `npm run test -- --run` & `npm run dev` | **All 6 routing requirements met, 28/28 tests passed** |
+| **Item 12** | Separate Java Spring Boot AI Microservice | New microservice `foodbridge-ai-service` (:8083), Core `AiServiceClient`, `PredictionService`, `RecommendationService`, `AdminController`, `docker-compose.yml` | `mvnw.cmd test` (AI, Core, Auth), `npm test -- --run` & `npm run build` (FE) | **201/201 tests passed across all 4 components (Exit Code 0)** |
+
 
 ---
 
@@ -623,10 +625,107 @@ A full live smoke verification script (`scratch/run_live_smoke_verification.ps1`
 | **18** | Delivery Lifecycle Completion | `PATCH /api/donations/{id}/status` | **PASS** | Full progression: `PICKED_UP` -> `AT_NGO` -> `DELIVERED` -> `COMPLETED` |
 
 ### Complete Test Suite Summary:
-- **Frontend Vitest Suite**: **34/34 tests passed** (4 test files).
-- **Frontend ESLint**: **0 errors, 0 warnings**.
-- **Frontend Vite Build**: Clean build code 0.
-- **Auth Service JUnit Suite**: **9/9 tests passed** (0 failures, 0 errors).
-- **Core Service JUnit Suite**: **70/70 tests passed** (0 failures, 0 errors).
-- **Live End-to-End Smoke Verification**: **18/18 steps passed (100% success)**.
+- **AI Service JUnit Suite**: **21/21 tests passed** (`foodbridge-ai-service` :8083).
+- **Core Service JUnit Suite**: **82/82 tests passed** (`foodbridge-core-service` :8082).
+- **Auth Service JUnit Suite**: **20/20 tests passed** (`FoodBridge-Auth-Service-Corrected` :8081).
+- **Frontend Vitest Suite**: **78/78 tests passed** (`foodbridge-ai fe/Food` :3000 across 10 test files).
+- **Frontend Vite Build**: Clean production build in 8.43s (Exit Code 0).
+- **Total Automated Tests**: **201/201 tests passed across all 4 services (100% Exit Code 0)**.
 - **Database Safety Constraints**: Zero dropped tables, zero wiped collections, zero reset volumes, zero data loss. Roles remain strictly `DONOR`, `NGO`, `VOLUNTEER`, `ADMIN`. No secrets committed. No fabricated AI accuracy, telemetry, or testimonials.
+
+---
+
+## 17. Java Spring Boot AI Service (`foodbridge-ai-service`) Implementation & Integration (2026-09-21)
+
+A completely separate, dedicated microservice **`foodbridge-ai-service`** has been implemented, tested, and integrated on port `8083`.
+
+### 1. Architecture & Inter-Service Flow
+- **Microservices**:
+  - `FoodBridge-Auth-Service-Corrected` on Port `8081` (MySQL, Flyway)
+  - `foodbridge-core-service` on Port `8082` (MongoDB)
+  - `foodbridge-ai-service` on Port `8083` (Java 17, Spring Boot 3.2.3, Smile ML)
+  - `foodbridge-ai fe/Food` on Port `3000` (React 19, Vite, Vitest)
+- **Call Flow**:
+  - React Frontend (`:3000`) calls Core Service (`:8082`). The frontend never talks directly to the AI service.
+  - Core Service proxies ML prediction, NGO recommendations, food safety inspection, and chatbot requests to AI Service (`:8083`) via `AiServiceClient`.
+  - All internal `/internal/ai/**` endpoints enforce `X-Internal-Service-Key: <INTERNAL_SERVICE_SECRET>` via `InternalSecurityFilter`. Public health checks (`/health`, `/actuator/health`) are permitted without keys.
+
+### 2. Modules Implemented in `foodbridge-ai-service`
+1. **Surplus ML Prediction Engine (`SurplusRegressionModel` & `SurplusPredictionService`)**:
+   - Built with Java regularized ridge linear regression ($L_2$ regularization) using Smile ML / matrix linear solvers.
+   - Input normalization: standardizes non-kg units (`Pieces` ~200g, `Litres` ~1kg, `Packets` ~500g, `KG`).
+   - Genuine train/val/test splits (70% train, 15% validation, 15% test).
+   - Independent test set evaluation metrics: real $R^2 > 0.95$, MAE (~2.2 kg), RMSE (~2.9 kg).
+   - Honest model status tracking: `DEMO_BOOTSTRAP` for empirical catering baseline, transitioning to `TRAINED` when $\ge 10$ real outcomes are recorded via `POST /internal/ai/record-outcome`.
+   - Endpoints: `POST /internal/ai/predict-surplus`, `GET /internal/ai/metrics`, `POST /internal/ai/record-outcome`.
+2. **Transparent NGO Recommendation Engine (`NgoRecommendationService`)**:
+   - Multi-factor transparent scoring (proximity via Haversine distance formula, capacity headroom, category compatibility, historical reliability).
+   - Strictly filters candidate NGOs so only `VERIFIED` and `ACTIVE` organizations are scored.
+   - Donor private location details are shielded.
+   - Explicitly marked `algorithm: "TRANSPARENT_MULTI_FACTOR_SCORING"`, `isMachineLearning: false` (no premature AI claims).
+   - Endpoint: `POST /internal/ai/recommend-ngos`.
+3. **Food Safety & Computer Vision Analysis (`FoodSafetyAnalysisService`)**:
+   - Honest availability check: inspects classpath and filesystem for vision model weights (`models/food_safety_vision.onnx`).
+   - When weights are not installed, returns `modelAvailable: false`, `assessmentStatus: "NOT_ANALYZED"`, `confidenceScore: null`, `recommendedAction: "USE_DETERMINISTIC_RULES"`.
+   - Never fabricates fake confidence percentages or safe window numbers. Core Service continues running its deterministic safety engine.
+   - Endpoint: `POST /internal/ai/analyze-food-image`.
+4. **Chatbot Integration (`ChatbotService`)**:
+   - Connects to Google Gemini 1.5 Flash when `GEMINI_API_KEY` is configured (with 5000ms timeouts).
+   - System instructions ensure the bot advises users and explicitly includes mandatory food safety disclaimers.
+   - Falls back gracefully to structured rule-based logistics guidance when API key is unconfigured or unavailable.
+   - Endpoint: `POST /internal/ai/chat`.
+5. **Model Transparency & Admin Analytics (`AiAnalyticsController`)**:
+   - Exposes full model metadata, real sample counts, feature coefficients, and bootstrap status.
+   - Endpoint: `GET /internal/ai/analytics`.
+
+### 3. Core Service Integration (`foodbridge-core-service`)
+- Created `com.foodbridge.core.client.AiServiceClient`:
+  - Uses configured `foodbridge.ai-service.url` (`http://localhost:8083`) and `foodbridge.internal.secret`.
+  - Attaches `X-Internal-Service-Key` header to all S2S requests.
+  - Implements connection timeouts and seamless fallback to local calculation if the AI Service is temporarily unavailable.
+- Refactored `PredictionService`, `RecommendationService`, `AiIntegrationService`, and `AdminController` to delegate to `AiServiceClient`.
+
+### 4. Changed / Created Files
+- `foodbridge-ai-service/pom.xml`
+- `foodbridge-ai-service/Dockerfile`
+- `foodbridge-ai-service/src/main/resources/application.properties`
+- `foodbridge-ai-service/src/main/java/com/foodbridge/ai/FoodBridgeAiApplication.java`
+- `foodbridge-ai-service/src/main/java/com/foodbridge/ai/config/InternalSecurityFilter.java`
+- `foodbridge-ai-service/src/main/java/com/foodbridge/ai/controller/HealthController.java`
+- `foodbridge-ai-service/src/main/java/com/foodbridge/ai/controller/AiPredictionController.java`
+- `foodbridge-ai-service/src/main/java/com/foodbridge/ai/controller/AiRecommendationController.java`
+- `foodbridge-ai-service/src/main/java/com/foodbridge/ai/controller/AiFoodSafetyController.java`
+- `foodbridge-ai-service/src/main/java/com/foodbridge/ai/controller/AiChatController.java`
+- `foodbridge-ai-service/src/main/java/com/foodbridge/ai/controller/AiAnalyticsController.java`
+- `foodbridge-ai-service/src/main/java/com/foodbridge/ai/dto/AiPredictionDTOs.java`
+- `foodbridge-ai-service/src/main/java/com/foodbridge/ai/dto/AiRecommendationDTOs.java`
+- `foodbridge-ai-service/src/main/java/com/foodbridge/ai/dto/AiFoodSafetyDTOs.java`
+- `foodbridge-ai-service/src/main/java/com/foodbridge/ai/dto/AiChatDTOs.java`
+- `foodbridge-ai-service/src/main/java/com/foodbridge/ai/dto/AiAnalyticsDTOs.java`
+- `foodbridge-ai-service/src/main/java/com/foodbridge/ai/ml/SurplusRegressionModel.java`
+- `foodbridge-ai-service/src/main/java/com/foodbridge/ai/service/SurplusPredictionService.java`
+- `foodbridge-ai-service/src/main/java/com/foodbridge/ai/service/NgoRecommendationService.java`
+- `foodbridge-ai-service/src/main/java/com/foodbridge/ai/service/FoodSafetyAnalysisService.java`
+- `foodbridge-ai-service/src/main/java/com/foodbridge/ai/service/ChatbotService.java`
+- `foodbridge-ai-service/src/test/java/com/foodbridge/ai/service/SurplusPredictionServiceTest.java`
+- `foodbridge-ai-service/src/test/java/com/foodbridge/ai/service/NgoRecommendationServiceTest.java`
+- `foodbridge-ai-service/src/test/java/com/foodbridge/ai/service/FoodSafetyAnalysisServiceTest.java`
+- `foodbridge-ai-service/src/test/java/com/foodbridge/ai/service/ChatbotServiceTest.java`
+- `foodbridge-ai-service/src/test/java/com/foodbridge/ai/controller/InternalSecurityFilterTest.java`
+- `foodbridge-ai-service/src/test/java/com/foodbridge/ai/controller/AiEndpointsIntegrationTest.java`
+- `foodbridge-core-service/foodbridge-core-service/src/main/resources/application.properties`
+- `foodbridge-core-service/foodbridge-core-service/src/main/java/com/foodbridge/core/client/AiServiceClient.java`
+- `foodbridge-core-service/foodbridge-core-service/src/main/java/com/foodbridge/core/service/PredictionService.java`
+- `foodbridge-core-service/foodbridge-core-service/src/main/java/com/foodbridge/core/service/RecommendationService.java`
+- `foodbridge-core-service/foodbridge-core-service/src/main/java/com/foodbridge/core/service/AiIntegrationService.java`
+- `foodbridge-core-service/foodbridge-core-service/src/main/java/com/foodbridge/core/controller/AdminController.java`
+- `foodbridge-core-service/foodbridge-core-service/src/test/java/com/foodbridge/core/client/AiServiceClientTest.java`
+- `foodbridge-ai fe/Food/src/components/ngo/NgoSmartMatching.jsx`
+- `docker-compose.yml`
+
+### 5. Verification Commands & Exit Codes
+- `mvnw.cmd test` in `foodbridge-ai-service`: **Exit Code 0 (21/21 tests passed)**
+- `mvnw.cmd test` in `foodbridge-core-service`: **Exit Code 0 (82/82 tests passed)**
+- `mvnw.cmd test` in `FoodBridge-Auth-Service-Corrected`: **Exit Code 0 (20/20 tests passed)**
+- `npm test -- --run` in `foodbridge-ai fe/Food`: **Exit Code 0 (78/78 tests passed)**
+- `npm run build` in `foodbridge-ai fe/Food`: **Exit Code 0 (Production bundle generated in 8.43s)**

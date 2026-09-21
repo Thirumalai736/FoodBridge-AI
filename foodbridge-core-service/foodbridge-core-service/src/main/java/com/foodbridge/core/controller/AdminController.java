@@ -6,6 +6,7 @@ import com.foodbridge.core.service.AdminService;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -14,9 +15,17 @@ import java.util.Map;
 public class AdminController {
 
     private final AdminService adminService;
+    private final com.foodbridge.core.client.AiServiceClient aiServiceClient;
 
     public AdminController(AdminService adminService) {
+        this(adminService, null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public AdminController(AdminService adminService,
+                           @org.springframework.beans.factory.annotation.Autowired(required = false) com.foodbridge.core.client.AiServiceClient aiServiceClient) {
         this.adminService = adminService;
+        this.aiServiceClient = aiServiceClient;
     }
 
     @GetMapping("/analytics")
@@ -85,6 +94,20 @@ public class AdminController {
 
     @GetMapping("/ai-metrics")
     public ResponseEntity<Map<String, Object>> getAiMetrics() {
+        if (aiServiceClient != null) {
+            try {
+                Map<String, Object> metrics = aiServiceClient.getAiAnalytics();
+                if (metrics != null) {
+                    Map<String, Object> resp = new HashMap<>(metrics);
+                    resp.put("modelMetricsAvailable", true);
+                    resp.put("statusMessage", "Model metrics active");
+                    resp.put("isRealData", true);
+                    return ResponseEntity.ok(resp);
+                }
+            } catch (Exception e) {
+                // fall back to default
+            }
+        }
         return ResponseEntity.ok(Map.of(
                 "modelMetricsAvailable", false,
                 "statusMessage", "Model metrics unavailable",

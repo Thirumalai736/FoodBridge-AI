@@ -63,6 +63,24 @@ services:
       retries: 5
       start_period: 30s
 
+  ai-service:
+    build:
+      context: ./foodbridge-ai-service
+      dockerfile: Dockerfile
+    container_name: foodbridge-ai-service
+    restart: unless-stopped
+    ports:
+      - "8083:8083"
+    environment:
+      INTERNAL_SERVICE_SECRET: ${INTERNAL_SERVICE_SECRET}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8083/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
   core-service:
     build:
       context: ./foodbridge-core-service/foodbridge-core-service
@@ -75,6 +93,7 @@ services:
       MONGODB_URI: mongodb://mongodb:27017/foodbridge_core_db
       MONGODB_DB: foodbridge_core_db
       AUTH_SERVICE_URL: http://auth-service:8081
+      AI_SERVICE_URL: http://ai-service:8083
       JWT_SECRET: ${JWT_SECRET}
       INTERNAL_SERVICE_SECRET: ${INTERNAL_SERVICE_SECRET}
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}
@@ -84,6 +103,8 @@ services:
       mongodb:
         condition: service_healthy
       auth-service:
+        condition: service_healthy
+      ai-service:
         condition: service_healthy
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:8082/api/health || exit 1"]

@@ -18,16 +18,23 @@ public class RecommendationService {
 
     private final NgoRepository ngoRepository;
     private final com.foodbridge.core.client.AuthServiceClient authServiceClient;
+    private final com.foodbridge.core.client.AiServiceClient aiServiceClient;
 
     public RecommendationService(NgoRepository ngoRepository) {
-        this(ngoRepository, null);
+        this(ngoRepository, null, null);
+    }
+
+    public RecommendationService(NgoRepository ngoRepository, com.foodbridge.core.client.AuthServiceClient authServiceClient) {
+        this(ngoRepository, authServiceClient, null);
     }
 
     @org.springframework.beans.factory.annotation.Autowired
     public RecommendationService(NgoRepository ngoRepository,
-                                 @org.springframework.beans.factory.annotation.Autowired(required = false) com.foodbridge.core.client.AuthServiceClient authServiceClient) {
+                                 @org.springframework.beans.factory.annotation.Autowired(required = false) com.foodbridge.core.client.AuthServiceClient authServiceClient,
+                                 @org.springframework.beans.factory.annotation.Autowired(required = false) com.foodbridge.core.client.AiServiceClient aiServiceClient) {
         this.ngoRepository = ngoRepository;
         this.authServiceClient = authServiceClient;
+        this.aiServiceClient = aiServiceClient;
     }
 
     public List<NgoRecommendationDTO> getRecommendations(RecommendationRequestDTO request) {
@@ -72,6 +79,18 @@ public class RecommendationService {
 
         if (allNgos == null || allNgos.isEmpty()) {
             return Collections.emptyList();
+        }
+
+        // Delegate to separate AI Service (:8083) if available
+        if (aiServiceClient != null) {
+            try {
+                List<NgoRecommendationDTO> aiRecs = aiServiceClient.recommendNgos(request, allNgos);
+                if (aiRecs != null && !aiRecs.isEmpty()) {
+                    return aiRecs;
+                }
+            } catch (Exception e) {
+                log.warn("AI Service recommendation delegation failed: {}. Falling back to local engine.", e.getMessage());
+            }
         }
 
         Double donorLat = request != null ? request.getLatitude() : null;
