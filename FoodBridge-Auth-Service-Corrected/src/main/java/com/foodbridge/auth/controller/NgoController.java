@@ -7,6 +7,7 @@ import com.foodbridge.auth.entity.AuthorizedNgo;
 import com.foodbridge.auth.entity.Role;
 import com.foodbridge.auth.repository.AppUserRepository;
 import com.foodbridge.auth.repository.AuthorizedNgoRepository;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -15,6 +16,9 @@ import org.springframework.web.bind.annotation.*;
 import java.util.Map;
 import java.util.Optional;
 
+import com.foodbridge.auth.entity.NgoVerificationAuditLog;
+import com.foodbridge.auth.repository.NgoVerificationAuditLogRepository;
+
 @RestController
 @RequestMapping("/api/ngos")
 public class NgoController {
@@ -22,14 +26,18 @@ public class NgoController {
     private final AppUserRepository userRepository;
     private final AuthorizedNgoRepository authorizedNgoRepository;
     private final PasswordEncoder passwordEncoder;
+    private final NgoVerificationAuditLogRepository auditLogRepository;
 
+    @Autowired
     public NgoController(
             AppUserRepository userRepository,
             AuthorizedNgoRepository authorizedNgoRepository,
-            PasswordEncoder passwordEncoder) {
+            PasswordEncoder passwordEncoder,
+            NgoVerificationAuditLogRepository auditLogRepository) {
         this.userRepository = userRepository;
         this.authorizedNgoRepository = authorizedNgoRepository;
         this.passwordEncoder = passwordEncoder;
+        this.auditLogRepository = auditLogRepository;
     }
 
     private boolean isAdmin(Authentication authentication) {
@@ -53,7 +61,16 @@ public class NgoController {
 
         String regNum = request.getRegistrationNumber().trim().toUpperCase();
 
-        // Step 1: Lookup in Authorized NGO Registry
+        // Step 1: Check whether the registration number is already linked to an existing user/NGO account
+        if (userRepository.existsByRegistrationNumberIgnoreCase(regNum)
+                || userRepository.findByRegistrationNumberIgnoreCase(regNum).isPresent()) {
+            return ResponseEntity.status(409).body(Map.of(
+                "verified", false,
+                "message", "This NGO registration number is already registered. Please log in or use another authorized registration number."
+            ));
+        }
+
+        // Step 2: Lookup in Authorized NGO Registry
         Optional<AuthorizedNgo> authNgoOpt = authorizedNgoRepository.findByRegistrationNumberIgnoreCase(regNum);
         if (authNgoOpt.isEmpty()) {
             return ResponseEntity.status(404).body(Map.of(
@@ -64,19 +81,11 @@ public class NgoController {
 
         AuthorizedNgo authNgo = authNgoOpt.get();
 
-        // Step 2: Check Registry Status
+        // Step 3: Check Registry Status (only when government record itself is genuinely inactive and has never been registered)
         if (!"ACTIVE".equalsIgnoreCase(authNgo.getStatus())) {
             return ResponseEntity.badRequest().body(Map.of(
                 "verified", false,
                 "message", "Authorized NGO registration record is currently " + authNgo.getStatus() + "."
-            ));
-        }
-
-        // Step 3: Check if a FoodBridge NGO account already exists for this registration number
-        if (userRepository.findByRegistrationNumberIgnoreCase(regNum).isPresent()) {
-            return ResponseEntity.badRequest().body(Map.of(
-                "verified", false,
-                "message", "An account for this authorized NGO registration number already exists in FoodBridge."
             ));
         }
 
@@ -86,7 +95,7 @@ public class NgoController {
             if (!matchNormalizedText(subName, authNgo.getNgoName())) {
                 return ResponseEntity.badRequest().body(Map.of(
                     "verified", false,
-                    "message", "Submitted NGO details do not match the authorized registry."
+                    "message", "Submitted NGO organization name does not match the authorized registry."
                 ));
             }
         }
@@ -96,7 +105,7 @@ public class NgoController {
             if (!matchNormalizedText(subPerson, authNgo.getAuthorizedPersonName())) {
                 return ResponseEntity.badRequest().body(Map.of(
                     "verified", false,
-                    "message", "Submitted NGO details do not match the authorized registry."
+                    "message", "Submitted authorized person name does not match the authorized registry."
                 ));
             }
         }
@@ -106,7 +115,7 @@ public class NgoController {
             if (!normalizeEmail(subEmail).equalsIgnoreCase(normalizeEmail(authNgo.getRegisteredEmail()))) {
                 return ResponseEntity.badRequest().body(Map.of(
                     "verified", false,
-                    "message", "Submitted NGO details do not match the authorized registry."
+                    "message", "Submitted registered email does not match the authorized registry."
                 ));
             }
         }
@@ -116,7 +125,7 @@ public class NgoController {
             if (!matchNormalizedPhone(subPhone, authNgo.getRegisteredPhone())) {
                 return ResponseEntity.badRequest().body(Map.of(
                     "verified", false,
-                    "message", "Submitted NGO details do not match the authorized registry."
+                    "message", "Submitted contact phone does not match the authorized registry."
                 ));
             }
         }
@@ -126,20 +135,28 @@ public class NgoController {
             if (!matchNormalizedText(subAddress, authNgo.getAddress())) {
                 return ResponseEntity.badRequest().body(Map.of(
                     "verified", false,
-                    "message", "Submitted NGO details do not match the authorized registry."
+                    "message", "Submitted address does not match the authorized registry."
                 ));
             }
         }
 
-        // Step 5: Success Response
+        // Step 5: Success Response - populate verified identity fields from authoritative registry
         return ResponseEntity.ok(Map.of(
             "verified", true,
             "message", "NGO details verified successfully against the FoodBridge authorized NGO registry.",
             "registrationNumber", authNgo.getRegistrationNumber(),
             "ngoName", authNgo.getNgoName(),
+            "authorizedPersonName", authNgo.getAuthorizedPersonName() != null ? authNgo.getAuthorizedPersonName() : "",
+            "registeredEmail", authNgo.getRegisteredEmail() != null ? authNgo.getRegisteredEmail() : "",
+            "registeredPhone", authNgo.getRegisteredPhone() != null ? authNgo.getRegisteredPhone() : "",
+            "address", authNgo.getAddress() != null ? authNgo.getAddress() : "",
             "registrationStatus", authNgo.getStatus()
         ));
     }
+
+    // =========================================================
+    // REGISTER NGO
+    // =========================================================
 
     // =========================================================
     // REGISTER NGO
@@ -156,100 +173,84 @@ public class NgoController {
         if (!AuthController.isPasswordStrong(request.getPassword())) {
             return ResponseEntity.badRequest().body(Map.of("message", "Password must be at least 8 characters long and contain both letters and numbers/symbols."));
         }
-        if (request.getRegistrationNumber() == null || request.getRegistrationNumber().isBlank()) {
-            return ResponseEntity.badRequest().body(Map.of("message", "NGO registration number is required"));
-        }
 
-        String regNum = request.getRegistrationNumber().trim().toUpperCase();
-
-        // PHASE 5: INDEPENDENT SECURITY RE-VERIFICATION against Authorized NGO Registry
-        Optional<AuthorizedNgo> authNgoOpt = authorizedNgoRepository.findByRegistrationNumberIgnoreCase(regNum);
-        if (authNgoOpt.isEmpty()) {
-            return ResponseEntity.badRequest().body(Map.of(
-                "message", "Registration rejected: NGO registration number was not found in the authorized NGO registry."
-            ));
-        }
-
-        AuthorizedNgo authNgo = authNgoOpt.get();
-        if (!"ACTIVE".equalsIgnoreCase(authNgo.getStatus())) {
-            return ResponseEntity.badRequest().body(Map.of(
-                "message", "Registration rejected: Authorized NGO registration record is currently " + authNgo.getStatus() + "."
-            ));
-        }
-
-        // Re-verify Organization/NGO Name if provided
-        String orgName = request.getOrganizationName();
-        if (orgName != null && !orgName.isBlank()) {
-            if (!matchNormalizedText(orgName, authNgo.getNgoName())) {
-                return ResponseEntity.badRequest().body(Map.of(
-                    "message", "Registration rejected: NGO organization name does not match the authorized registry."
-                ));
-            }
-        }
-
-        // Re-verify Full Name (Authorized Person) if provided
-        String fullName = request.getFullName();
-        if (fullName != null && !fullName.isBlank()) {
-            if (!matchNormalizedText(fullName, authNgo.getAuthorizedPersonName())) {
-                return ResponseEntity.badRequest().body(Map.of(
-                    "message", "Registration rejected: Authorized person name does not match the authorized registry."
-                ));
-            }
-        }
-
-        // Re-verify Phone if provided
-        String phone = request.getPhone();
-        if (phone != null && !phone.isBlank()) {
-            if (!matchNormalizedPhone(phone, authNgo.getRegisteredPhone())) {
-                return ResponseEntity.badRequest().body(Map.of(
-                    "message", "Registration rejected: Contact phone does not match the authorized registry."
+        // Registration number is strictly OPTIONAL
+        String regNum = null;
+        if (request.getRegistrationNumber() != null && !request.getRegistrationNumber().isBlank()) {
+            regNum = request.getRegistrationNumber().trim().toUpperCase();
+            if (userRepository.existsByRegistrationNumberIgnoreCase(regNum)
+                    || userRepository.findByRegistrationNumberIgnoreCase(regNum).isPresent()) {
+                return ResponseEntity.status(409).body(Map.of(
+                    "message", "This NGO registration number is already registered. Please log in or use another registration number."
                 ));
             }
         }
 
         if (userRepository.existsByEmailIgnoreCase(request.getEmail().trim())) {
-            return ResponseEntity.badRequest().body(Map.of("message", "Email already registered"));
+            return ResponseEntity.status(409).body(Map.of("message", "Email already registered"));
         }
         if (userRepository.existsByUsernameIgnoreCase(request.getUsername().trim())) {
-            return ResponseEntity.badRequest().body(Map.of("message", "Username already registered"));
-        }
-        if (userRepository.findByRegistrationNumberIgnoreCase(regNum).isPresent()) {
-            return ResponseEntity.badRequest().body(Map.of("message", "An account for this authorized NGO registration number already exists in FoodBridge."));
+            return ResponseEntity.status(409).body(Map.of("message", "Username already registered"));
         }
 
         AppUser ngo = new AppUser();
         ngo.setUsername(request.getUsername().trim());
-        ngo.setEmail(request.getEmail().trim());
-        ngo.setFullName(request.getFullName() != null && !request.getFullName().isBlank() ? request.getFullName().trim() : authNgo.getAuthorizedPersonName());
-        ngo.setPhone(request.getPhone() != null && !request.getPhone().isBlank() ? request.getPhone().trim() : authNgo.getRegisteredPhone());
+        ngo.setEmail(request.getEmail().trim().toLowerCase());
+        ngo.setFullName(request.getFullName() != null && !request.getFullName().isBlank() ? request.getFullName().trim() : request.getUsername().trim());
+        ngo.setPhone(request.getPhone() != null && !request.getPhone().isBlank() ? request.getPhone().trim() : null);
         ngo.setRegistrationNumber(regNum);
-        ngo.setOrganizationName(request.getOrganizationName() != null && !request.getOrganizationName().isBlank() ? request.getOrganizationName().trim() : authNgo.getNgoName());
-        ngo.setNgoName(request.getOrganizationName() != null && !request.getOrganizationName().isBlank() ? request.getOrganizationName().trim() : authNgo.getNgoName());
-        ngo.setAuthorizedPersonName(request.getFullName() != null && !request.getFullName().isBlank() ? request.getFullName().trim() : authNgo.getAuthorizedPersonName());
-        ngo.setAddress(request.getAddress() != null && !request.getAddress().isBlank() ? request.getAddress().trim() : authNgo.getAddress());
+        ngo.setOrganizationName(request.getOrganizationName() != null && !request.getOrganizationName().isBlank()
+            ? request.getOrganizationName().trim()
+            : request.getFullName());
+        ngo.setNgoName(request.getOrganizationName() != null && !request.getOrganizationName().isBlank()
+            ? request.getOrganizationName().trim()
+            : request.getFullName());
+        ngo.setAuthorizedPersonName(request.getFullName() != null && !request.getFullName().isBlank()
+            ? request.getFullName().trim()
+            : request.getUsername().trim());
+        ngo.setAddress(request.getAddress());
+        ngo.setCertificateUrl(request.getCertificateUrl() != null && !request.getCertificateUrl().isBlank()
+            ? request.getCertificateUrl().trim()
+            : null);
         ngo.setPassword(passwordEncoder.encode(request.getPassword()));
         ngo.setRole(Role.NGO);
         
-        // PHASE 7: FoodBridge NGO account = PENDING until ADMIN approval
-        ngo.setStatus("PENDING");
+        // Two separate states on registration:
+        // accountStatus = ACTIVE (can log in immediately)
+        // ngoVerificationStatus = PENDING (cannot claim until verified by admin)
+        ngo.setStatus("ACTIVE");
+        ngo.setNgoVerificationStatus("PENDING");
+        ngo.setCreatedAt(java.time.LocalDateTime.now());
 
         try {
             AppUser savedNgo = userRepository.save(ngo);
             return ResponseEntity.status(201).body(Map.of(
-                "message", "NGO registered successfully. Profile is pending admin review.",
+                "message", "NGO registered successfully. Account is active with verification pending admin review.",
                 "user", com.foodbridge.auth.dto.UserResponse.from(savedNgo),
                 "ngoId", savedNgo.getId(),
                 "username", savedNgo.getUsername(),
                 "email", savedNgo.getEmail(),
                 "role", savedNgo.getRole(),
-                "status", savedNgo.getStatus()
+                "accountStatus", savedNgo.getStatus(),
+                "ngoVerificationStatus", savedNgo.getNgoVerificationStatus()
             ));
         } catch (org.springframework.dao.DataIntegrityViolationException ex) {
-            return ResponseEntity.status(409).body(Map.of("message", "Registration failed: An account with this email, username, or registration number already exists."));
+            String rootMsg = ex.getRootCause() != null ? ex.getRootCause().getMessage() : ex.getMessage();
+            if (rootMsg != null && (rootMsg.contains("email") || rootMsg.contains("uk_") && rootMsg.contains("email"))) {
+                return ResponseEntity.status(409).body(Map.of("message", "Email already registered"));
+            }
+            if (rootMsg != null && (rootMsg.contains("username") || rootMsg.contains("uk_") && rootMsg.contains("username"))) {
+                return ResponseEntity.status(409).body(Map.of("message", "Username already registered"));
+            }
+            return ResponseEntity.status(409).body(Map.of("message", "This NGO registration number is already registered. Please log in or use another registration number."));
         } catch (Exception ex) {
             return ResponseEntity.status(400).body(Map.of("message", "NGO registration error: " + ex.getMessage()));
         }
     }
+
+    // =========================================================
+    // ADMIN NGO GOVERNANCE & REVIEW PORTAL
+    // =========================================================
 
     @GetMapping("/pending")
     public ResponseEntity<?> getPendingNgos(Authentication authentication) {
@@ -258,33 +259,145 @@ public class NgoController {
         }
         return ResponseEntity.ok(
             userRepository.findAll().stream()
-                .filter(u -> u.getRole() == Role.NGO && "PENDING".equalsIgnoreCase(u.getStatus()))
+                .filter(u -> u.getRole() == Role.NGO && "PENDING".equalsIgnoreCase(u.getNgoVerificationStatus()))
                 .map(com.foodbridge.auth.dto.UserResponse::from)
                 .toList()
         );
     }
 
-    @PutMapping("/{id}/approve")
-    public ResponseEntity<?> approveNgo(@PathVariable Long id, @RequestBody(required = false) Map<String, Object> body, Authentication authentication) {
+    @GetMapping("/review-list")
+    public ResponseEntity<?> getNgoReviewList(Authentication authentication) {
         if (!isAdmin(authentication)) {
             return ResponseEntity.status(403).body(Map.of("message", "Forbidden: ADMIN role required"));
         }
+        java.util.List<AppUser> ngos = userRepository.findAll().stream()
+                .filter(u -> u.getRole() == Role.NGO)
+                .toList();
+
+        java.util.List<Map<String, Object>> response = ngos.stream().map(u -> {
+            Map<String, Object> item = new java.util.HashMap<>();
+            item.put("id", u.getId());
+            item.put("username", u.getUsername());
+            item.put("email", u.getEmail());
+            item.put("ngoName", u.getNgoName() != null ? u.getNgoName() : u.getOrganizationName());
+            item.put("contactPerson", u.getAuthorizedPersonName() != null ? u.getAuthorizedPersonName() : u.getFullName());
+            item.put("phone", u.getPhone());
+            item.put("address", u.getAddress());
+            item.put("registrationNumber", u.getRegistrationNumber());
+            item.put("certificateUrl", u.getCertificateUrl());
+            item.put("accountStatus", u.getStatus() != null ? u.getStatus() : "ACTIVE");
+            item.put("status", u.getStatus() != null ? u.getStatus() : "ACTIVE");
+            item.put("ngoVerificationStatus", u.getNgoVerificationStatus() != null ? u.getNgoVerificationStatus() : "PENDING");
+            item.put("createdAt", u.getCreatedAt());
+            item.put("tokenVersion", u.getTokenVersion() != null ? u.getTokenVersion() : 1);
+
+            java.util.List<NgoVerificationAuditLog> logs = auditLogRepository.findByNgoIdOrderByCreatedAtDesc(u.getId());
+            item.put("reviewHistory", logs);
+            item.put("latestReview", logs.isEmpty() ? null : logs.get(0));
+            return item;
+        }).toList();
+
+        return ResponseEntity.ok(response);
+    }
+
+    @GetMapping("/{id}/review-history")
+    public ResponseEntity<?> getNgoReviewHistory(@PathVariable Long id, Authentication authentication) {
+        if (!isAdmin(authentication)) {
+            return ResponseEntity.status(403).body(Map.of("message", "Forbidden: ADMIN role required"));
+        }
+        return ResponseEntity.ok(auditLogRepository.findByNgoIdOrderByCreatedAtDesc(id));
+    }
+
+    @PutMapping("/{id}/verification-status")
+    public ResponseEntity<?> updateVerificationStatus(
+            @PathVariable Long id,
+            @RequestBody Map<String, Object> body,
+            Authentication authentication) {
+        if (!isAdmin(authentication)) {
+            return ResponseEntity.status(403).body(Map.of("message", "Forbidden: ADMIN role required"));
+        }
+
         AppUser ngo = userRepository.findById(id)
                 .orElseThrow(() -> new RuntimeException("NGO account not found: " + id));
         if (ngo.getRole() != Role.NGO) {
             return ResponseEntity.badRequest().body(Map.of("message", "User is not an NGO"));
         }
-        String action = body != null && body.containsKey("action") ? String.valueOf(body.get("action")).toUpperCase() : "APPROVE";
-        if ("REJECT".equalsIgnoreCase(action)) {
-            ngo.setStatus("REJECTED");
-        } else {
-            ngo.setStatus("ACTIVE");
+
+        String rawAction = body != null && body.containsKey("action") ? String.valueOf(body.get("action")).trim().toUpperCase() : "VERIFY";
+        String reason = body != null && body.containsKey("reason") ? String.valueOf(body.get("reason")).trim() : null;
+
+        String oldStatus = ngo.getNgoVerificationStatus() != null ? ngo.getNgoVerificationStatus() : "PENDING";
+        String newStatus;
+
+        switch (rawAction) {
+            case "VERIFY":
+            case "APPROVE":
+            case "RESTORE_VERIFIED":
+                newStatus = "VERIFIED";
+                ngo.setStatus("ACTIVE");
+                ngo.setNgoVerificationStatus("VERIFIED");
+                break;
+            case "REJECT":
+                newStatus = "REJECTED";
+                ngo.setNgoVerificationStatus("REJECTED");
+                // Increment token version to revoke any existing active tokens
+                ngo.setTokenVersion((ngo.getTokenVersion() != null ? ngo.getTokenVersion() : 1) + 1);
+                break;
+            case "SUSPEND":
+                newStatus = "SUSPENDED";
+                ngo.setStatus("SUSPENDED");
+                ngo.setNgoVerificationStatus("SUSPENDED");
+                // Increment token version to immediately revoke active sessions
+                ngo.setTokenVersion((ngo.getTokenVersion() != null ? ngo.getTokenVersion() : 1) + 1);
+                break;
+            case "RESTORE_PENDING":
+                newStatus = "PENDING";
+                ngo.setStatus("ACTIVE");
+                ngo.setNgoVerificationStatus("PENDING");
+                break;
+            case "ARCHIVE":
+                newStatus = "ARCHIVED";
+                ngo.setStatus("ARCHIVED");
+                ngo.setNgoVerificationStatus("SUSPENDED");
+                ngo.setTokenVersion((ngo.getTokenVersion() != null ? ngo.getTokenVersion() : 1) + 1);
+                break;
+            default:
+                return ResponseEntity.badRequest().body(Map.of("message", "Invalid action: " + rawAction));
         }
+
         AppUser saved = userRepository.save(ngo);
+
+        String adminUsername = authentication != null ? authentication.getName() : "ADMIN";
+        Long adminId = null;
+        if (authentication != null) {
+            Optional<AppUser> adminUser = userRepository.findByEmailIgnoreCase(authentication.getName())
+                    .or(() -> userRepository.findByUsernameIgnoreCase(authentication.getName()));
+            if (adminUser.isPresent()) {
+                adminId = adminUser.get().getId();
+            }
+        }
+
+        NgoVerificationAuditLog auditEntry = new NgoVerificationAuditLog(
+                saved.getId(),
+                adminId,
+                adminUsername,
+                oldStatus,
+                newStatus,
+                reason != null && !reason.isBlank() ? reason : "Status changed by administrator to " + newStatus,
+                rawAction
+        );
+        auditLogRepository.save(auditEntry);
+
         return ResponseEntity.ok(Map.of(
-            "message", "NGO status updated to " + saved.getStatus(),
-            "ngo", com.foodbridge.auth.dto.UserResponse.from(saved)
+            "message", "NGO verification status updated to " + newStatus,
+            "ngo", com.foodbridge.auth.dto.UserResponse.from(saved),
+            "auditLog", auditEntry
         ));
+    }
+
+    @PutMapping("/{id}/approve")
+    public ResponseEntity<?> approveNgo(@PathVariable Long id, @RequestBody(required = false) Map<String, Object> body, Authentication authentication) {
+        return updateVerificationStatus(id, body, authentication);
     }
 
     private static String normalizeText(String s) {

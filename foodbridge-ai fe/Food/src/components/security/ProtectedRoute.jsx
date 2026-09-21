@@ -1,5 +1,6 @@
 import { Navigate, useLocation } from "react-router-dom";
 import { useAppSelector } from "../../store";
+import { normalizeRole, getRoleDashboardPath } from "../../utils/role";
 
 export default function ProtectedRoute({ allowedRoles = [], children }) {
   const location = useLocation();
@@ -17,11 +18,15 @@ export default function ProtectedRoute({ allowedRoles = [], children }) {
     return <Navigate to="/login" state={{ from: location }} replace />;
   }
 
-  const rawRole = user.role ? String(user.role).trim().toUpperCase() : "";
-  const role = rawRole.replace(/^ROLE_/, "");
-  const status = user.status ? String(user.status).trim().toUpperCase() : "ACTIVE";
+  const role = normalizeRole(user.role);
+  const status = (user.status || user.accountStatus || "ACTIVE").trim().toUpperCase();
 
   if (status !== "ACTIVE") {
+    if (import.meta.env.DEV) {
+      console.log(
+        `[RouteGuard Diagnostic] Path: ${location.pathname} | User Role: ${role} | Account Status: ${status} | Decision: RESTRICTED_SCREEN`
+      );
+    }
     return (
       <div className="min-h-screen flex items-center justify-center p-4 bg-slate-50">
         <div className="max-w-md w-full bg-white p-8 rounded-3xl border border-slate-200 shadow-sm text-center space-y-4">
@@ -50,17 +55,20 @@ export default function ProtectedRoute({ allowedRoles = [], children }) {
     );
   }
 
-  const normalizedAllowedRoles = allowedRoles.map((r) =>
-    String(r).trim().toUpperCase().replace(/^ROLE_/, "")
-  );
+  const normalizedAllowedRoles = allowedRoles.map((r) => normalizeRole(r));
+  const isAuthorized = normalizedAllowedRoles.length === 0 || normalizedAllowedRoles.includes(role);
 
-  if (normalizedAllowedRoles.length > 0 && !normalizedAllowedRoles.includes(role)) {
-    // Redirect to their own dashboard
-    if (role === "DONOR") return <Navigate to="/donor" replace />;
-    if (role === "NGO") return <Navigate to="/ngo" replace />;
-    if (role === "VOLUNTEER") return <Navigate to="/volunteer/dashboard" replace />;
-    if (role === "ADMIN") return <Navigate to="/admin/dashboard" replace />;
-    return <Navigate to="/" replace />;
+  if (import.meta.env.DEV) {
+    console.log(
+      `[RouteGuard Diagnostic] Path: ${location.pathname} | User Role: ${role} | Allowed: [${normalizedAllowedRoles.join(
+        ", "
+      )}] | Status: ${status} | Decision: ${isAuthorized ? "ALLOW" : `REDIRECT -> ${getRoleDashboardPath(role)}`}`
+    );
+  }
+
+  if (!isAuthorized) {
+    const target = getRoleDashboardPath(role);
+    return <Navigate to={target} replace />;
   }
 
   return children;

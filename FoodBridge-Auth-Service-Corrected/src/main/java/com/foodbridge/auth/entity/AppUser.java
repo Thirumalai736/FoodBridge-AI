@@ -3,7 +3,10 @@ package com.foodbridge.auth.entity;
 import jakarta.persistence.*;
 
 @Entity
-@Table(name = "fb_users", uniqueConstraints = @UniqueConstraint(columnNames = "email"))
+@Table(name = "fb_users", uniqueConstraints = {
+	@UniqueConstraint(columnNames = "email"),
+	@UniqueConstraint(name = "uk_fb_users_registration_number", columnNames = "registrationNumber")
+})
 public class AppUser {
 
 	@Id
@@ -47,7 +50,7 @@ public class AppUser {
 	@Column(length = 140)
 	private String ngoName;
 
-	@Column(length = 100)
+	@Column(unique = true, length = 100)
 	private String registrationNumber;
 
 	@Column(length = 120)
@@ -69,6 +72,15 @@ public class AppUser {
 
 	@Column(nullable = false, length = 20)
 	private String status = "ACTIVE";
+
+	@Column(name = "ngo_verification_status", length = 30)
+	private String ngoVerificationStatus;
+
+	@Column(name = "certificate_url", length = 500)
+	private String certificateUrl;
+
+	@Column(name = "created_at")
+	private java.time.LocalDateTime createdAt = java.time.LocalDateTime.now();
 	
 	@Column(name = "otp_hash", length = 120)
 	private String otpHash;
@@ -194,7 +206,9 @@ public class AppUser {
 	}
 
 	public void setRegistrationNumber(String registrationNumber) {
-		this.registrationNumber = registrationNumber;
+		this.registrationNumber = (registrationNumber != null && !registrationNumber.trim().isEmpty())
+				? registrationNumber.trim().toUpperCase()
+				: null;
 	}
 
 	public String getAuthorizedPersonName() {
@@ -322,6 +336,38 @@ public class AppUser {
 
 	public void setTokenVersion(Integer tokenVersion) {
 		this.tokenVersion = tokenVersion;
+	}
+
+	public String getNgoVerificationStatus() {
+		return ngoVerificationStatus;
+	}
+
+	public void setNgoVerificationStatus(String ngoVerificationStatus) {
+		this.ngoVerificationStatus = ngoVerificationStatus;
+	}
+
+	public String getCertificateUrl() {
+		return certificateUrl;
+	}
+
+	public void setCertificateUrl(String certificateUrl) {
+		this.certificateUrl = certificateUrl;
+	}
+
+	public java.time.LocalDateTime getCreatedAt() {
+		return createdAt;
+	}
+
+	public void setCreatedAt(java.time.LocalDateTime createdAt) {
+		this.createdAt = createdAt;
+	}
+
+	public String getAccountStatus() {
+		return status;
+	}
+
+	public void setAccountStatus(String accountStatus) {
+		this.status = accountStatus;
 	}
 	
 }

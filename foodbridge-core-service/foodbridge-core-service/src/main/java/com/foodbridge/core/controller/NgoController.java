@@ -41,4 +41,14 @@ public class NgoController {
     public ResponseEntity<Ngo> getNgoByUserId(@PathVariable Long userId) {
         return ResponseEntity.ok(ngoService.getNgoByUserId(userId));
     }
+
+    @PostMapping({"/ngo/{id}/sync-status", "/internal/ngos/{id}/sync-status"})
+    public ResponseEntity<?> syncNgoStatus(
+            @PathVariable Long id,
+            @RequestBody(required = false) java.util.Map<String, Object> body) {
+        String status = body != null && body.containsKey("status") ? String.valueOf(body.get("status")) : null;
+        String reason = body != null && body.containsKey("reason") ? String.valueOf(body.get("reason")) : null;
+        donationService.syncNgoStatus(id, status, reason);
+        return ResponseEntity.ok(java.util.Map.of("message", "Status synced successfully"));
+    }
 }

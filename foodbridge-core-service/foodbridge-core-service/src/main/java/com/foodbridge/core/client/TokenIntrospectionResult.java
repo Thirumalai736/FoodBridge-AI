@@ -4,6 +4,8 @@ public class TokenIntrospectionResult {
     private boolean valid;
     private boolean active;
     private String status;
+    private String accountStatus;
+    private String ngoVerificationStatus;
     private String role;
     private boolean tokenVersionValid = true;
     private Integer tokenVersion;
@@ -50,6 +52,22 @@ public class TokenIntrospectionResult {
 
     public void setStatus(String status) {
         this.status = status;
+    }
+
+    public String getAccountStatus() {
+        return accountStatus;
+    }
+
+    public void setAccountStatus(String accountStatus) {
+        this.accountStatus = accountStatus;
+    }
+
+    public String getNgoVerificationStatus() {
+        return ngoVerificationStatus;
+    }
+
+    public void setNgoVerificationStatus(String ngoVerificationStatus) {
+        this.ngoVerificationStatus = ngoVerificationStatus;
     }
 
     public String getRole() {

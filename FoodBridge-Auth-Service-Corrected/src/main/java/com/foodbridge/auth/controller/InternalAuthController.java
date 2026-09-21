@@ -103,6 +103,8 @@ public class InternalAuthController {
                 "valid", isValid,
                 "active", isActive,
                 "status", user.getStatus() != null ? user.getStatus() : "ACTIVE",
+                "accountStatus", user.getStatus() != null ? user.getStatus() : "ACTIVE",
+                "ngoVerificationStatus", user.getNgoVerificationStatus() != null ? user.getNgoVerificationStatus() : "",
                 "role", user.getRole() != null ? user.getRole().name() : "DONOR",
                 "tokenVersionValid", versionValid,
                 "tokenVersion", currentVersion,

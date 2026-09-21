@@ -24,6 +24,10 @@ public class UserResponse {
 	private String profilePhoto;
 	private String idNumber;
 	private String status;
+	private String accountStatus;
+	private String ngoVerificationStatus;
+	private String certificateUrl;
+	private java.time.LocalDateTime createdAt;
 
 	public static UserResponse from(AppUser u) {
 		UserResponse r = new UserResponse();
@@ -48,6 +52,10 @@ public class UserResponse {
 		r.profilePhoto = u.getProfilePhoto();
 		r.idNumber = u.getIdNumber();
 		r.status = u.getStatus();
+		r.accountStatus = u.getStatus();
+		r.ngoVerificationStatus = u.getNgoVerificationStatus();
+		r.certificateUrl = u.getCertificateUrl();
+		r.createdAt = u.getCreatedAt();
 		return r;
 	}
 
@@ -133,5 +141,37 @@ public class UserResponse {
 
 	public String getStatus() {
 		return status;
+	}
+
+	public String getAccountStatus() {
+		return accountStatus;
+	}
+
+	public void setAccountStatus(String accountStatus) {
+		this.accountStatus = accountStatus;
+	}
+
+	public String getNgoVerificationStatus() {
+		return ngoVerificationStatus;
+	}
+
+	public void setNgoVerificationStatus(String ngoVerificationStatus) {
+		this.ngoVerificationStatus = ngoVerificationStatus;
+	}
+
+	public String getCertificateUrl() {
+		return certificateUrl;
+	}
+
+	public void setCertificateUrl(String certificateUrl) {
+		this.certificateUrl = certificateUrl;
+	}
+
+	public java.time.LocalDateTime getCreatedAt() {
+		return createdAt;
+	}
+
+	public void setCreatedAt(java.time.LocalDateTime createdAt) {
+		this.createdAt = createdAt;
 	}
 }

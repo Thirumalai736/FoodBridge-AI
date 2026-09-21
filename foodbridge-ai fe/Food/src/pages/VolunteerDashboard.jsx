@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { api } from "../services/api";
 import DashboardLayout from "../components/DashboardLayout";
 import { useAppSelector } from "../store";
+import { normalizeRole } from "../utils/role";
 import {
   Truck,
   ClipboardCheck,
@@ -74,45 +75,35 @@ export default function VolunteerDashboard() {
   const [gpsLon, setGpsLon] = useState(user?.longitude || user?.lon || null);
   const [profileError, setProfileError] = useState(null);
   const loadProfile = () => {
-    const cleanRole = (user?.role || "").toUpperCase().replace(/^ROLE_/, "");
+    const cleanRole = normalizeRole(user?.role);
     if (!user || (cleanRole !== "VOLUNTEER" && cleanRole !== "ADMIN")) return;
     setProfileError(null);
     api.volunteers.getProfileMe().then((data) => {
       setVolunteerProfile(data);
-      setIsAvailable(data.isAvailable);
-      if (data.lat) setGpsLat(data.lat);
-      if (data.lon) setGpsLon(data.lon);
+      setIsAvailable(data?.isAvailable ?? true);
+      if (data?.lat) setGpsLat(data.lat);
+      if (data?.lon) setGpsLon(data.lon);
     }).catch((err) => {
-      console.warn("getProfileMe endpoint warning, attempting fallback:", err);
-      const fallbackVol = {
-        id: user.profileId || user.id || 1,
-        userId: user.id,
-        fullName: user.name || user.username || "Volunteer Courier",
-        phone: user.phone || "",
-        email: user.email || "",
-        vehicleType: "TWO_WHEELER",
-        isAvailable: true,
-        rating: 5,
-        trustScore: 100,
-        completedDeliveries: 0,
-        registrationDate: (/* @__PURE__ */ new Date()).toLocaleDateString()
-      };
+      console.warn("getProfileMe endpoint warning, checking fallback profileId:", err);
       if (user.profileId) {
         api.volunteers.getById(user.profileId).then((data) => {
           setVolunteerProfile(data);
-          setIsAvailable(data.isAvailable);
-        }).catch(() => {
-          setVolunteerProfile(fallbackVol);
-          setIsAvailable(true);
+          setIsAvailable(data?.isAvailable ?? true);
+          if (data?.lat) setGpsLat(data.lat);
+          if (data?.lon) setGpsLon(data.lon);
+        }).catch((getByIdErr) => {
+          console.error("Failed to load volunteer profile:", getByIdErr);
+          setProfileError(getByIdErr.message || "Failed to load volunteer profile information.");
+          setVolunteerProfile(null);
         });
       } else {
-        setVolunteerProfile(fallbackVol);
-        setIsAvailable(true);
+        setProfileError(err.message || "Failed to load volunteer profile information.");
+        setVolunteerProfile(null);
       }
     });
   };
   const fetchPendingAssignment = () => {
-    const cleanRole = (user?.role || "").toUpperCase().replace(/^ROLE_/, "");
+    const cleanRole = normalizeRole(user?.role);
     if (!user || (cleanRole !== "VOLUNTEER" && cleanRole !== "ADMIN")) return;
     api.volunteerAssignments.getMyPending().then((data) => {
       if (data) {
@@ -123,22 +114,32 @@ export default function VolunteerDashboard() {
       } else {
         setPendingRequest(null);
       }
-    }).catch((err) => console.error("Pending assignment query failed:", err));
+    }).catch((err) => {
+      console.error("Pending assignment query failed:", err);
+      setPendingRequest(null);
+    });
   };
   const reloadVolunteerData = () => {
-    const cleanRole = (user?.role || "").toUpperCase().replace(/^ROLE_/, "");
+    const cleanRole = normalizeRole(user?.role);
     if (!user || (cleanRole !== "VOLUNTEER" && cleanRole !== "ADMIN")) return;
     setLoading(true);
-    api.pickups.getAssigned({ volunteerId: volunteerProfile?.id || user.profileId }).then((records) => {
-      setPickupsList(records);
+    const volId = volunteerProfile?.id || user.profileId || user.id;
+    if (!volId) {
+      setPickupsList([]);
+      setLoading(false);
+      return;
+    }
+    api.pickups.getAssigned({ volunteerId: volId }).then((records) => {
+      setPickupsList(Array.isArray(records) ? records : []);
       setLoading(false);
     }).catch((err) => {
-      console.error(err);
+      console.error("Assigned pickups fetch failed:", err);
+      setPickupsList([]);
       setLoading(false);
     });
   };
   useEffect(() => {
-    const cleanRole = (user?.role || "").toUpperCase().replace(/^ROLE_/, "");
+    const cleanRole = normalizeRole(user?.role);
     if (!user || (cleanRole !== "VOLUNTEER" && cleanRole !== "ADMIN")) {
       navigate("/login");
       return;
@@ -147,7 +148,7 @@ export default function VolunteerDashboard() {
     reloadVolunteerData();
   }, [user?.id, user?.profileId, user?.role, navigate]);
   useEffect(() => {
-    const cleanRole = (user?.role || "").toUpperCase().replace(/^ROLE_/, "");
+    const cleanRole = normalizeRole(user?.role);
     if (!user || (cleanRole !== "VOLUNTEER" && cleanRole !== "ADMIN")) return;
     fetchPendingAssignment();
     const interval = setInterval(() => {
@@ -170,11 +171,12 @@ export default function VolunteerDashboard() {
     return () => clearInterval(timer);
   }, [pendingRequest]);
   const handleToggleAvailability = async () => {
-    if (!volunteerProfile) return;
+    const volId = volunteerProfile?.id || user?.profileId || user?.id;
+    if (!volId) return;
     const newStatus = !isAvailable;
     setIsAvailable(newStatus);
     try {
-      await api.volunteers.toggleAvailability(volunteerProfile.id, newStatus);
+      await api.volunteers.toggleAvailability(volId, newStatus);
       setFeedback({
         type: "success",
         message: `Status updated to ${newStatus ? "\u{1F7E2} ONLINE - Ready for Pickups" : "\u{1F534} OFFLINE"}`
@@ -346,8 +348,9 @@ export default function VolunteerDashboard() {
       }
     };
   }, [videoStream]);
-  const activeRuns = pickupsList.filter((p) => p.pickupStatus !== "COMPLETED");
-  const pastRuns = pickupsList.filter((p) => p.pickupStatus === "COMPLETED");
+  const safePickups = Array.isArray(pickupsList) ? pickupsList : [];
+  const activeRuns = safePickups.filter((p) => p && p.pickupStatus !== "COMPLETED");
+  const pastRuns = safePickups.filter((p) => p && p.pickupStatus === "COMPLETED");
   const activeRun = activeRuns.length > 0 ? activeRuns[0] : null;
   return <DashboardLayout user={user} activeTab={activeTab} setActiveTab={setActiveTab}>
       <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-7xl mx-auto w-full">
@@ -478,13 +481,13 @@ export default function VolunteerDashboard() {
                   <span className="text-slate-400 block font-bold text-[8px] uppercase tracking-wider">Rating</span>
                   <span className="font-black text-base text-amber-500 block flex items-center justify-center gap-0.5">
                     <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
-                    {volunteerProfile?.rating ?? 5}
+                    {volunteerProfile?.rating != null ? volunteerProfile.rating : "—"}
                   </span>
                 </div>
 
                 <div className="bg-slate-50 border border-slate-150 rounded-2xl px-4 py-2.5 text-center min-w-[95px] flex-1 lg:flex-initial">
                   <span className="text-slate-400 block font-bold text-[8px] uppercase tracking-wider">Trust Score</span>
-                  <span className="font-black text-base text-indigo-600 block">{volunteerProfile?.trustScore ?? 100}%</span>
+                  <span className="font-black text-base text-indigo-600 block">{volunteerProfile?.trustScore != null ? `${volunteerProfile.trustScore}%` : "—"}</span>
                 </div>
 
                 {
@@ -608,7 +611,7 @@ export default function VolunteerDashboard() {
                   </div>
                   <div className="p-4 bg-slate-50 rounded-2xl border border-slate-150 space-y-1">
                     <span className="text-[9px] font-extrabold uppercase text-slate-400 block tracking-wider">Trust Rating</span>
-                    <span className="font-black text-sm text-amber-500 block">{volunteerProfile?.rating ? `${volunteerProfile.rating.toFixed(1)} ★` : "5.0 ★"} ({volunteerProfile?.trustScore ?? 100}%)</span>
+                    <span className="font-black text-sm text-amber-500 block">{volunteerProfile?.rating != null ? `${volunteerProfile.rating.toFixed(1)} ★` : "—"} ({volunteerProfile?.trustScore != null ? `${volunteerProfile.trustScore}%` : "—"})</span>
                   </div>
                 </div>
               </div>}

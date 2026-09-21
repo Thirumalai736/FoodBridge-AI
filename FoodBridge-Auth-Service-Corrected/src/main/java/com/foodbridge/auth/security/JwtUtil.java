@@ -37,14 +37,21 @@ public class JwtUtil {
     }
 
     public String generateToken(String email, Long userId, String role, String status, Integer tokenVersion) {
+        return generateToken(email, userId, role, status, tokenVersion, null);
+    }
+
+    public String generateToken(String email, Long userId, String role, String status, Integer tokenVersion, String ngoVerificationStatus) {
         Date now = new Date();
-        return Jwts.builder()
+        JwtBuilder builder = Jwts.builder()
                 .subject(email)
                 .claim("userId", userId)
                 .claim("role", role)
                 .claim("status", status != null ? status : "ACTIVE")
-                .claim("tokenVersion", tokenVersion != null ? tokenVersion : 1)
-                .issuedAt(now)
+                .claim("tokenVersion", tokenVersion != null ? tokenVersion : 1);
+        if (ngoVerificationStatus != null && !ngoVerificationStatus.isBlank()) {
+            builder.claim("ngoVerificationStatus", ngoVerificationStatus);
+        }
+        return builder.issuedAt(now)
                 .expiration(new Date(now.getTime() + expirationMs))
                 .signWith(key())
                 .compact();

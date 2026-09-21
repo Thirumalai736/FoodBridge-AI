@@ -121,6 +121,8 @@ public class AuthServiceClient {
                 result.setValid(Boolean.TRUE.equals(respBody.get("valid")));
                 result.setActive(Boolean.TRUE.equals(respBody.get("active")));
                 result.setStatus((String) respBody.get("status"));
+                result.setAccountStatus((String) respBody.get("accountStatus"));
+                result.setNgoVerificationStatus((String) respBody.get("ngoVerificationStatus"));
                 result.setRole((String) respBody.get("role"));
                 result.setTokenVersionValid(Boolean.TRUE.equals(respBody.get("tokenVersionValid")));
                 Object verObj = respBody.get("tokenVersion");

@@ -180,6 +180,17 @@ public class AuthController {
 
         Map<String, Object> d = request.getDetails() == null ? Collections.emptyMap() : request.getDetails();
 
+        String rawRegNum = first(request.getRegistrationNumber(), str(d, "registrationNumber"));
+        if (rawRegNum != null && !rawRegNum.isBlank()) {
+            String cleanRegNum = rawRegNum.trim().toUpperCase();
+            if (repository.existsByRegistrationNumberIgnoreCase(cleanRegNum)
+                    || repository.findByRegistrationNumberIgnoreCase(cleanRegNum).isPresent()) {
+                return ResponseEntity.status(409).body(Map.of(
+                    "message", "This NGO registration number is already registered. Please log in or use another authorized registration number."
+                ));
+            }
+        }
+
         AppUser user = new AppUser();
         user.setUsername(username);
         user.setFullName(first(request.getFullName(), str(d, "fullName"), username));
@@ -218,10 +229,12 @@ public class AuthController {
         user.setLongitude(firstDouble(request.getLongitude(), d.get("longitude")));
         user.setProfilePhoto(first(request.getProfilePhoto(), str(d, "profilePhoto")));
         user.setIdNumber(first(request.getIdNumber(), str(d, "idNumber")));
+        user.setCertificateUrl(first(str(d, "certificateUrl"), str(d, "registrationCertificate"), str(d, "certificate")));
 
-        // NGO accounts must be reviewed and approved by an administrator before activation
+        // On registration: accountStatus = ACTIVE; for NGO, ngoVerificationStatus = PENDING
         if (role == Role.NGO) {
-            user.setStatus("PENDING");
+            user.setStatus("ACTIVE");
+            user.setNgoVerificationStatus("PENDING");
         } else {
             user.setStatus("ACTIVE");
         }
@@ -230,7 +243,7 @@ public class AuthController {
             AppUser saved = repository.save(user);
             return ResponseEntity.status(201).body(
                     Map.of(
-                            "message", role == Role.NGO ? "Registration submitted. Your NGO account is pending admin approval." : "Registration successful",
+                            "message", role == Role.NGO ? "NGO registered successfully. Account is active with verification pending admin review." : "Registration successful",
                             "user", UserResponse.from(saved)
                     )
             );
@@ -241,14 +254,20 @@ public class AuthController {
                         Map.of("message", "Registration failed: Profile photo or input data exceeds maximum allowed size.")
                 );
             }
+            if (cause != null && (cause.contains("registration_number") || cause.contains("registrationNumber") || cause.contains("uk_fb_users_registration_number"))) {
+                return ResponseEntity.status(409).body(Map.of("message", "This NGO registration number is already registered. Please log in or use another authorized registration number."));
+            }
+            if (rawRegNum != null && !rawRegNum.isBlank() && repository.existsByRegistrationNumberIgnoreCase(rawRegNum.trim().toUpperCase())) {
+                return ResponseEntity.status(409).body(Map.of("message", "This NGO registration number is already registered. Please log in or use another authorized registration number."));
+            }
             if (repository.existsByEmailIgnoreCase(email)) {
                 return ResponseEntity.status(409).body(Map.of("message", "Email already registered"));
             }
             if (repository.existsByUsernameIgnoreCase(username)) {
                 return ResponseEntity.status(409).body(Map.of("message", "Username already registered"));
             }
-            return ResponseEntity.status(400).body(
-                    Map.of("message", "Registration failed due to database constraint: " + (cause != null ? cause : "Data constraint error"))
+            return ResponseEntity.status(409).body(
+                    Map.of("message", "Registration conflict: " + (cause != null ? cause : "Data constraint error"))
             );
         } catch (Exception ex) {
             return ResponseEntity.status(400).body(
@@ -295,19 +314,14 @@ public class AuthController {
         }
 
         String status = user.getStatus() != null ? user.getStatus().trim().toUpperCase() : "ACTIVE";
-        if (!"ACTIVE".equalsIgnoreCase(status)) {
-            if ("PENDING".equalsIgnoreCase(status)) {
-                return ResponseEntity.status(403).body(
-                        Map.of("message", "Your account is currently pending administrative review. You will receive access once approved.")
-                );
-            }
-            if ("REJECTED".equalsIgnoreCase(status)) {
-                return ResponseEntity.status(403).body(
-                        Map.of("message", "Your account application was rejected. Please contact support.")
-                );
-            }
+        if ("SUSPENDED".equalsIgnoreCase(status)) {
             return ResponseEntity.status(403).body(
-                    Map.of("message", "Your account has been " + status.toLowerCase() + ". Please contact support.")
+                    Map.of("message", "Your account has been suspended. Please contact administrator.")
+            );
+        }
+        if ("ARCHIVED".equalsIgnoreCase(status)) {
+            return ResponseEntity.status(403).body(
+                    Map.of("message", "Your account has been archived. Please contact administrator.")
             );
         }
 
@@ -324,7 +338,8 @@ public class AuthController {
                 user.getId(),
                 roleStr,
                 user.getStatus(),
-                user.getTokenVersion()
+                user.getTokenVersion(),
+                user.getNgoVerificationStatus()
         );
 
         return ResponseEntity.ok(

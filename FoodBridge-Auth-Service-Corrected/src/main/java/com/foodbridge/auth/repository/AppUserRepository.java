@@ -17,4 +17,8 @@ public interface AppUserRepository extends JpaRepository<AppUser, Long> {
     Optional<AppUser> findByRegistrationNumberIgnoreCase(
             String registrationNumber
     );
+
+    boolean existsByRegistrationNumberIgnoreCase(
+            String registrationNumber
+    );
 }

@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { Link, useNavigate, useLocation } from "react-router-dom";
 import { useAppSelector, useAppDispatch, logout } from "../store";
+import { normalizeRole } from "../utils/role";
 import { Leaf, User, ShoppingBag, LogOut, CheckSquare, Plus, Users, BarChart3, Menu, X } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 export default function Navbar() {
@@ -86,7 +87,7 @@ export default function Navbar() {
     { id: "contact", label: "Contact" }
   ];
 
-  const cleanRole = (user?.role || "").toUpperCase().replace(/^ROLE_/, "");
+  const cleanRole = normalizeRole(user?.role);
 
   return <nav className="bg-white text-slate-800 sticky top-0 z-50 border-b border-slate-200/80 shadow-xs" id="global-navbar">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -219,7 +220,7 @@ export default function Navbar() {
                   </Link>}
 
                 {cleanRole === "ADMIN" && <Link
-    to="/admin"
+    to="/admin/dashboard"
     className="text-xs bg-rose-50 text-rose-700 hover:bg-rose-100 px-3.5 py-1.8 rounded-lg font-semibold flex items-center border border-rose-200 cursor-pointer shadow-3xs"
   >
                     <BarChart3 className="w-3.5 h-3.5 mr-1" />

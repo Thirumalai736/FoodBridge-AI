@@ -67,6 +67,16 @@ public class NgoRegistrationRequest {
         this.organizationName = organizationName;
     }
 
+    private String certificateUrl;
+
+    public String getCertificateUrl() {
+        return certificateUrl;
+    }
+
+    public void setCertificateUrl(String certificateUrl) {
+        this.certificateUrl = certificateUrl;
+    }
+
     public String getAddress() {
         return address;
     }

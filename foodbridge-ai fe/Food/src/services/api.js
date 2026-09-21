@@ -4,6 +4,7 @@
  */
 
 import { store, updateUserPartial, logout } from "../store";
+import { normalizeRole } from "../utils/role";
 
 if (import.meta.env.PROD) {
   if (!import.meta.env.VITE_AUTH_API_BASE_URL || !import.meta.env.VITE_CORE_API_BASE_URL) {
@@ -29,7 +30,12 @@ function isAuthEndpoint(endpoint) {
     endpoint.startsWith("/api/ngos/register") ||
     endpoint.startsWith("/api/ngos/verify") ||
     endpoint.startsWith("/api/ngos/pending") ||
-    (endpoint.startsWith("/api/ngos/") && endpoint.includes("/approve"))
+    endpoint.startsWith("/api/ngos/review-list") ||
+    (endpoint.startsWith("/api/ngos/") && (
+      endpoint.includes("/approve") ||
+      endpoint.includes("/verification-status") ||
+      endpoint.includes("/review-history")
+    ))
   );
 }
 
@@ -213,8 +219,8 @@ export const api = {
         }
       }
 
+      const decoded = decodeJwtPayload(token);
       if (!user) {
-        const decoded = decodeJwtPayload(token);
         if (decoded) {
           user = {
             id: decoded.userId || decoded.id,
@@ -222,10 +228,34 @@ export const api = {
             username: decoded.sub || decoded.username,
             name: decoded.name || decoded.sub,
             role: decoded.role,
-            status: decoded.status || "ACTIVE"
+            status: decoded.status || "ACTIVE",
+            accountStatus: decoded.accountStatus || decoded.status || "ACTIVE",
+            ngoVerificationStatus: decoded.ngoVerificationStatus || "PENDING"
           };
         }
+      } else {
+        if (!user.ngoVerificationStatus && decoded?.ngoVerificationStatus) {
+          user.ngoVerificationStatus = decoded.ngoVerificationStatus;
+        }
+        if (!user.accountStatus && (user.status || decoded?.accountStatus)) {
+          user.accountStatus = user.accountStatus || user.status || decoded?.accountStatus || "ACTIVE";
+        }
       }
+
+      if (!user) {
+        throw new Error("Login succeeded but failed to resolve authenticated user profile.");
+      }
+
+      const normalizedRole = normalizeRole(user.role || decoded?.role || data.role);
+      const normalizedStatus = (user.status || user.accountStatus || decoded?.status || "ACTIVE").trim().toUpperCase();
+
+      user = {
+        ...user,
+        role: normalizedRole,
+        status: normalizedStatus,
+        id: user.id ?? decoded?.userId ?? decoded?.id,
+        profileId: user.profileId ?? user.id ?? decoded?.userId ?? decoded?.id
+      };
 
       if (token) localStorage.setItem("foodbridge_token", token);
       if (user) localStorage.setItem("foodbridge_user", JSON.stringify(user));
@@ -247,6 +277,7 @@ export const api = {
         donorType: details.donorType,
         ngoName: details.ngoName || details.organizationName,
         registrationNumber: details.registrationNumber,
+        certificateUrl: details.certificateUrl || null,
         authorizedPersonName: details.authorizedPersonName,
         capacityKg: details.capacityKg ? Number(details.capacityKg) : null,
         address: details.address || details.formattedAddress,
@@ -777,10 +808,25 @@ export const api = {
       return await request("/api/ngos/pending");
     },
 
-    async approveNgo(id, action = "APPROVE") {
+    async approveNgo(id, action = "APPROVE", reason = null) {
       return await request(`/api/ngos/${id}/approve`, {
         method: "PUT",
-        body: JSON.stringify({ action })
+        body: JSON.stringify({ action, reason })
+      });
+    },
+
+    async getNgoReviewList() {
+      return await request("/api/ngos/review-list");
+    },
+
+    async getNgoReviewHistory(id) {
+      return await request(`/api/ngos/${id}/review-history`);
+    },
+
+    async updateNgoVerificationStatus(id, action, reason) {
+      return await request(`/api/ngos/${id}/verification-status`, {
+        method: "PUT",
+        body: JSON.stringify({ action, reason })
       });
     },
 

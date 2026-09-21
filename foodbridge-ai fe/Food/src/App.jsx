@@ -108,7 +108,9 @@ function AppContent() {
                 {
     /* Volunteer Portal Routes */
   }
-                <Route path="/volunteer" element={
+                {/* Volunteer Portal Routes */}
+                <Route path="/volunteer" element={<Navigate to="/volunteer/dashboard" replace />} />
+                <Route path="/volunteer/dashboard" element={
                   <ProtectedRoute allowedRoles={["VOLUNTEER", "ADMIN"]}>
                     <VolunteerDashboard />
                   </ProtectedRoute>
@@ -119,10 +121,9 @@ function AppContent() {
                   </ProtectedRoute>
                 } />
 
-                {
-    /* Admin Portal Routes */
-  }
-                <Route path="/admin" element={
+                {/* Admin Portal Routes */}
+                <Route path="/admin" element={<Navigate to="/admin/dashboard" replace />} />
+                <Route path="/admin/dashboard" element={
                   <ProtectedRoute allowedRoles={["ADMIN"]}>
                     <AdminDashboard />
                   </ProtectedRoute>

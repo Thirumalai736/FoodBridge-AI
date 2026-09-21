@@ -155,13 +155,20 @@ public class DonationService {
         if (authUserId.equals(donation.getDonorId())) {
             return true;
         }
-        // 2. The claiming NGO after claim confirmation
+        // 2. The claiming NGO after claim confirmation (must be VERIFIED)
         if (donation.getClaimedNgoId() != null) {
             if (authUserId.equals(donation.getClaimedNgoId())) {
+                Ngo ngo = ngoRepository.findById(donation.getClaimedNgoId()).orElse(null);
+                if (ngo != null && !"VERIFIED".equalsIgnoreCase(ngo.getVerificationStatus())) {
+                    return false;
+                }
                 return true;
             }
             Ngo ngo = ngoRepository.findById(donation.getClaimedNgoId()).orElse(null);
             if (ngo != null && authUserId.equals(ngo.getUserId())) {
+                if (!"VERIFIED".equalsIgnoreCase(ngo.getVerificationStatus())) {
+                    return false;
+                }
                 return true;
             }
         }
@@ -512,8 +519,21 @@ public class DonationService {
             ngo = ngoRepository.findById(userIdOrNgoId).orElse(null);
         }
 
+        Map<String, Object> userProfile = null;
+        try {
+            userProfile = authServiceClient.getUserProfile(userIdOrNgoId);
+        } catch (Exception ignored) {
+            // Profile fetch may fail if auth service unavailable or in unit test
+        }
+
+        String verificationStatus = null;
+        if (userProfile != null && userProfile.get("ngoVerificationStatus") != null) {
+            verificationStatus = String.valueOf(userProfile.get("ngoVerificationStatus"));
+        } else if (ngo != null && ngo.getVerificationStatus() != null) {
+            verificationStatus = ngo.getVerificationStatus();
+        }
+
         if (ngo == null) {
-            Map<String, Object> userProfile = authServiceClient.getUserProfile(userIdOrNgoId);
             if (userProfile != null) {
                 String ngoName = userProfile.get("ngoName") != null ? (String) userProfile.get("ngoName")
                         : (userProfile.get("organizationName") != null ? (String) userProfile.get("organizationName")
@@ -532,15 +552,25 @@ public class DonationService {
                             .latitude(lat)
                             .longitude(lng)
                             .registrationNumber(regNum)
-                            .verificationStatus("VERIFIED")
+                            .verificationStatus(verificationStatus != null ? verificationStatus : "PENDING")
                             .build();
                     ngo = ngoRepository.save(ngo);
                 }
             }
+        } else if (verificationStatus != null && !verificationStatus.equalsIgnoreCase(ngo.getVerificationStatus())) {
+            ngo.setVerificationStatus(verificationStatus);
+            ngoRepository.save(ngo);
         }
 
         if (ngo == null) {
             throw new org.springframework.security.access.AccessDeniedException("Forbidden: Authenticated NGO profile not found for user ID: " + userIdOrNgoId);
+        }
+
+        if (!"VERIFIED".equalsIgnoreCase(ngo.getVerificationStatus())) {
+            String currentStatus = ngo.getVerificationStatus() != null && !ngo.getVerificationStatus().isBlank() ? ngo.getVerificationStatus() : "PENDING";
+            throw new org.springframework.security.access.AccessDeniedException(
+                    "Forbidden: Only VERIFIED NGOs are authorized to claim donations. Your current verification status is " + currentStatus + "."
+            );
         }
 
         LocalDateTime claimedAt = LocalDateTime.now();
@@ -696,5 +726,33 @@ public class DonationService {
         }
 
         return history;
+    }
+
+    public void flagActiveDeliveriesForNgo(Long ngoId, String reason) {
+        if (ngoId == null) return;
+        List<FoodDonation> activeDeliveries = donationRepository.findByClaimedNgoId(ngoId);
+        for (FoodDonation donation : activeDeliveries) {
+            String status = donation.getStatus() != null ? donation.getStatus().toUpperCase() : "";
+            if (!"COMPLETED".equals(status) && !"CANCELLED".equals(status) && !"REJECTED_FOOD_SAFETY".equals(status)) {
+                String existingNotes = donation.getRoutingNotes() != null ? donation.getRoutingNotes() : "";
+                String flagTag = "[ADMIN_REVIEW_FLAGGED: NGO authorization changed (" + (reason != null ? reason : "Suspended/Rejected") + ")]";
+                if (!existingNotes.contains("[ADMIN_REVIEW_FLAGGED")) {
+                    donation.setRoutingNotes((existingNotes + " " + flagTag).trim());
+                    donationRepository.save(donation);
+                }
+            }
+        }
+    }
+
+    public void syncNgoStatus(Long ngoId, String status, String reason) {
+        if (ngoId == null) return;
+        Ngo ngo = ngoRepository.findById(ngoId).orElseGet(() -> ngoRepository.findByUserId(ngoId).orElse(null));
+        if (ngo != null && status != null) {
+            ngo.setVerificationStatus(status);
+            ngoRepository.save(ngo);
+        }
+        if ("SUSPENDED".equalsIgnoreCase(status) || "REJECTED".equalsIgnoreCase(status)) {
+            flagActiveDeliveriesForNgo(ngoId, reason);
+        }
     }
 }

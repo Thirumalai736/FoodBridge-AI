@@ -1,10 +1,19 @@
 import { configureStore, createSlice } from "@reduxjs/toolkit";
 import { useDispatch, useSelector } from "react-redux";
 import chatbotReducer from "../components/chatbot/chatbotSlice";
+import { normalizeRole } from "../utils/role";
+
 function getInitialUser() {
   try {
     const raw = localStorage.getItem("foodbridge_user");
-    return raw ? JSON.parse(raw) : null;
+    if (!raw) return null;
+    const user = JSON.parse(raw);
+    if (!user) return null;
+    return {
+      ...user,
+      role: normalizeRole(user.role),
+      status: (user.status || user.accountStatus || "ACTIVE").trim().toUpperCase()
+    };
   } catch (e) {
     console.warn("Corrupted foodbridge_user in localStorage, clearing:", e);
     localStorage.removeItem("foodbridge_user");
@@ -34,10 +43,21 @@ export const authSlice = createSlice({
     loginSuccess(state, action) {
       state.loading = false;
       state.initializing = false;
-      state.user = action.payload.user;
-      state.token = action.payload.token;
-      localStorage.setItem("foodbridge_user", JSON.stringify(action.payload.user));
-      localStorage.setItem("foodbridge_token", action.payload.token);
+      const rawUser = action.payload?.user;
+      const token = action.payload?.token;
+      const user = rawUser ? {
+        ...rawUser,
+        role: normalizeRole(rawUser.role),
+        status: (rawUser.status || rawUser.accountStatus || "ACTIVE").trim().toUpperCase()
+      } : null;
+      state.user = user;
+      state.token = token;
+      if (user) {
+        localStorage.setItem("foodbridge_user", JSON.stringify(user));
+      }
+      if (token) {
+        localStorage.setItem("foodbridge_token", token);
+      }
     },
     loginFailure(state, action) {
       state.loading = false;
@@ -56,10 +76,19 @@ export const authSlice = createSlice({
     },
     updateUserPartial(state, action) {
       if (state.user) {
-        state.user = { ...state.user, ...action.payload };
+        state.user = {
+          ...state.user,
+          ...action.payload,
+          role: action.payload?.role ? normalizeRole(action.payload.role) : state.user.role,
+          status: action.payload?.status ? String(action.payload.status).trim().toUpperCase() : state.user.status
+        };
         localStorage.setItem("foodbridge_user", JSON.stringify(state.user));
       } else if (action.payload) {
-        state.user = action.payload;
+        state.user = {
+          ...action.payload,
+          role: normalizeRole(action.payload.role),
+          status: (action.payload.status || action.payload.accountStatus || "ACTIVE").trim().toUpperCase()
+        };
         localStorage.setItem("foodbridge_user", JSON.stringify(state.user));
       }
     }

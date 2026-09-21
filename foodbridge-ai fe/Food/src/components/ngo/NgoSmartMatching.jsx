@@ -66,6 +66,11 @@ export default function NgoSmartMatching({ user, availableDonations, onClaimSucc
     setMatches(smartMatches);
   }, [availableDonations, user]);
   const handleClaimMatch = async (donationId, name) => {
+    const vStatus = (user?.ngoVerificationStatus || "PENDING").toUpperCase();
+    if (vStatus !== "VERIFIED") {
+      setMessage(`Forbidden: Only VERIFIED NGOs can claim donations (Current status: ${vStatus}).`);
+      return;
+    }
     setClaimingId(donationId);
     setMessage("");
     try {
@@ -494,11 +499,16 @@ export default function NgoSmartMatching({ user, availableDonations, onClaimSucc
                     </Link>
 
                     <button
-      type="button"
-      disabled={claimingId !== null || isExpired}
-      onClick={() => handleClaimMatch(match.id, match.foodName)}
-      className="flex-1 md:flex-initial bg-emerald-600 hover:bg-emerald-700 text-white font-black text-[10px] tracking-wider uppercase py-2.5 px-3.5 rounded-xl transition-all shadow-3xs flex items-center justify-center gap-1 cursor-pointer disabled:bg-slate-300 disabled:cursor-not-allowed"
-    >
+                      type="button"
+                      disabled={claimingId !== null || isExpired || user?.ngoVerificationStatus !== "VERIFIED"}
+                      title={user?.ngoVerificationStatus !== "VERIFIED" ? `Verification required to claim donations (Current status: ${user?.ngoVerificationStatus || "PENDING"})` : "Claim this donation match"}
+                      onClick={() => handleClaimMatch(match.id, match.foodName)}
+                      className={`flex-1 md:flex-initial font-black text-[10px] tracking-wider uppercase py-2.5 px-3.5 rounded-xl transition-all shadow-3xs flex items-center justify-center gap-1 ${
+                        user?.ngoVerificationStatus === "VERIFIED" && !isExpired && claimingId === null
+                          ? "bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer"
+                          : "bg-slate-300 text-slate-500 cursor-not-allowed"
+                      }`}
+                    >
                       {claimingId === match.id ? <span className="flex items-center gap-1">
                           <span className="w-3 h-3 border-2 border-white border-t-transparent rounded-full animate-spin" /> Securing...
                         </span> : <>

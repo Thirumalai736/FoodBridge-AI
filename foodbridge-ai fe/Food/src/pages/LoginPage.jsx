@@ -1,7 +1,8 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import { useAppDispatch, useAppSelector, loginStart, loginSuccess, loginFailure, clearAuthError } from "../store";
 import { api } from "../services/api";
+import { normalizeRole, getRoleDashboardPath } from "../utils/role";
 import { Info, ShieldCheck, User, Lock, Eye, EyeOff, ArrowRight } from "lucide-react";
 import { motion } from "motion/react";
 export default function LoginPage() {
@@ -9,6 +10,7 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(false);
+  const hasNavigatedRef = useRef(false);
   const dispatch = useAppDispatch();
   const navigate = useNavigate();
   const { loading, error, token, user } = useAppSelector((state) => state.auth);
@@ -17,15 +19,18 @@ export default function LoginPage() {
   }, [dispatch]);
 
   useEffect(() => {
-    if (token && user) {
-      const role = (user.role || "").toUpperCase().replace(/^ROLE_/, "");
-      if (role === "DONOR") navigate("/donor", { replace: true });
-      else if (role === "NGO") navigate("/ngo", { replace: true });
-      else if (role === "VOLUNTEER") navigate("/volunteer/dashboard", { replace: true });
-      else if (role === "ADMIN") navigate("/admin/dashboard", { replace: true });
-      else navigate("/", { replace: true });
+    if (token && user && !hasNavigatedRef.current) {
+      const target = getRoleDashboardPath(user);
+      if (target && target !== "/") {
+        hasNavigatedRef.current = true;
+        if (import.meta.env.DEV) {
+          console.log(`[Auth Diagnostic] Already authenticated, redirecting to ${target} (Role: ${normalizeRole(user.role)}, Status: ${user.status || "ACTIVE"})`);
+        }
+        navigate(target, { replace: true });
+      }
     }
   }, [token, user, navigate]);
+
   const handleLogin = async (e) => {
     e.preventDefault();
     const val = emailOrMobile.trim();
@@ -54,13 +59,20 @@ export default function LoginPage() {
     dispatch(loginStart());
     try {
       const data = await api.auth.login(val, password);
+      if (!data?.token || !data?.user) {
+        throw new Error("Invalid response from auth service: missing token or user profile.");
+      }
+      const role = normalizeRole(data.user?.role || data.role);
+      const status = (data.user?.status || data.user?.accountStatus || "ACTIVE").trim().toUpperCase();
+      const targetPath = getRoleDashboardPath(role);
+
+      if (import.meta.env.DEV) {
+        console.log(`[Auth Diagnostic] Login success - Normalized Role: ${role}, Status: ${status}, Selected Dashboard: ${targetPath}`);
+      }
+
+      hasNavigatedRef.current = true;
       dispatch(loginSuccess({ user: data.user, token: data.token }));
-      const role = (data.user?.role || "").toUpperCase().replace(/^ROLE_/, "");
-      if (role === "DONOR") navigate("/donor");
-      else if (role === "NGO") navigate("/ngo");
-      else if (role === "VOLUNTEER") navigate("/volunteer/dashboard");
-      else if (role === "ADMIN") navigate("/admin/dashboard");
-      else navigate("/");
+      navigate(targetPath, { replace: true });
     } catch (err) {
       dispatch(loginFailure(err.message || "Invalid credentials"));
     }

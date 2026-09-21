@@ -145,7 +145,7 @@ class LocationPrivacyAndSchedulingTest {
         donation.setClaimedNgoId(200L);
         when(donationRepository.findById(101L)).thenReturn(Optional.of(donation));
 
-        Ngo ngo = Ngo.builder().id(200L).userId(200L).ngoName("Food Relief NGO").build();
+        Ngo ngo = Ngo.builder().id(200L).userId(200L).ngoName("Food Relief NGO").verificationStatus("VERIFIED").build();
         when(ngoRepository.findById(200L)).thenReturn(Optional.of(ngo));
 
         // When queried by the claimed NGO
@@ -272,7 +272,7 @@ class LocationPrivacyAndSchedulingTest {
         FoodDonation donation = createSampleDonation(101L, 50L, "CREATED");
         donation.setExpiryHours(8);
 
-        Ngo ngo = Ngo.builder().id(200L).userId(200L).ngoName("Relief NGO").build();
+        Ngo ngo = Ngo.builder().id(200L).userId(200L).ngoName("Relief NGO").verificationStatus("VERIFIED").build();
         when(ngoRepository.findByUserId(200L)).thenReturn(Optional.of(ngo));
 
         // Mock mongoTemplate returning null (CAS failed because status was no longer CREATED)
@@ -291,7 +291,7 @@ class LocationPrivacyAndSchedulingTest {
         FoodDonation donation = createSampleDonation(101L, 50L, "CREATED");
         donation.setExpiryHours(8);
 
-        Ngo ngo = Ngo.builder().id(200L).userId(200L).ngoName("Relief NGO").build();
+        Ngo ngo = Ngo.builder().id(200L).userId(200L).ngoName("Relief NGO").verificationStatus("VERIFIED").build();
         when(ngoRepository.findByUserId(200L)).thenReturn(Optional.of(ngo));
 
         LocalDateTime scheduledTime = LocalDateTime.now().plusHours(2);
@@ -315,5 +315,77 @@ class LocationPrivacyAndSchedulingTest {
         assertEquals(scheduledTime.minusMinutes(30), result.getPickupWindowStart());
         assertEquals(scheduledTime.plusMinutes(60), result.getPickupWindowEnd());
         assertEquals("Rear gate loading dock", result.getRoutingNotes());
+    }
+
+    @Test
+    @DisplayName("Pending NGO cannot claim donation and receives AccessDeniedException")
+    void testPendingNgoCannotClaimDonation() {
+        FoodDonation donation = createSampleDonation(101L, 50L, "CREATED");
+        Ngo pendingNgo = Ngo.builder().id(201L).userId(201L).ngoName("Pending NGO").verificationStatus("PENDING").build();
+        when(ngoRepository.findByUserId(201L)).thenReturn(Optional.of(pendingNgo));
+
+        String validPickupTime = LocalDateTime.now().plusHours(2).toString();
+        org.springframework.security.access.AccessDeniedException ex = assertThrows(
+                org.springframework.security.access.AccessDeniedException.class,
+                () -> donationService.claimDonationByNgo(donation, 201L, validPickupTime, "Pickup attempt")
+        );
+        assertTrue(ex.getMessage().contains("Only VERIFIED NGOs are authorized to claim donations"));
+        assertTrue(ex.getMessage().contains("PENDING"));
+    }
+
+    @Test
+    @DisplayName("Suspended NGO cannot claim donation and receives AccessDeniedException")
+    void testSuspendedNgoCannotClaimDonation() {
+        FoodDonation donation = createSampleDonation(101L, 50L, "CREATED");
+        Ngo suspendedNgo = Ngo.builder().id(202L).userId(202L).ngoName("Suspended NGO").verificationStatus("SUSPENDED").build();
+        when(ngoRepository.findByUserId(202L)).thenReturn(Optional.of(suspendedNgo));
+
+        String validPickupTime = LocalDateTime.now().plusHours(2).toString();
+        org.springframework.security.access.AccessDeniedException ex = assertThrows(
+                org.springframework.security.access.AccessDeniedException.class,
+                () -> donationService.claimDonationByNgo(donation, 202L, validPickupTime, "Pickup attempt")
+        );
+        assertTrue(ex.getMessage().contains("Only VERIFIED NGOs are authorized to claim donations"));
+        assertTrue(ex.getMessage().contains("SUSPENDED"));
+    }
+
+    @Test
+    @DisplayName("Unverified NGO viewing claimed donation has location sanitized")
+    void testUnverifiedNgoLocationMasked() {
+        FoodDonation donation = createSampleDonation(101L, 50L, "NGO_ACCEPTED");
+        donation.setClaimedNgoId(203L);
+        when(donationRepository.findById(101L)).thenReturn(Optional.of(donation));
+
+        Ngo pendingNgo = Ngo.builder().id(203L).userId(203L).ngoName("Pending NGO").verificationStatus("PENDING").build();
+        when(ngoRepository.findById(203L)).thenReturn(Optional.of(pendingNgo));
+
+        FoodDonationResponseDTO dto = donationService.getDonationByIdDTO(101L, 203L, false);
+        assertTrue(dto.isLocationSanitized());
+        assertNull(dto.getLatitude());
+        assertNull(dto.getLongitude());
+        assertEquals("Guindy, Chennai", dto.getPickupAddress());
+    }
+
+    @Test
+    @DisplayName("Flagging active deliveries adds ADMIN_REVIEW_FLAGGED tag without cancelling deliveries")
+    void testFlagActiveDeliveriesForNgo() {
+        FoodDonation active1 = createSampleDonation(101L, 50L, "NGO_ACCEPTED");
+        active1.setClaimedNgoId(204L);
+        active1.setRoutingNotes("Initial notes");
+
+        FoodDonation active2 = createSampleDonation(102L, 50L, "IN_TRANSIT");
+        active2.setClaimedNgoId(204L);
+        active2.setRoutingNotes("");
+
+        FoodDonation completed = createSampleDonation(103L, 50L, "COMPLETED");
+        completed.setClaimedNgoId(204L);
+
+        when(donationRepository.findByClaimedNgoId(204L)).thenReturn(List.of(active1, active2, completed));
+
+        donationService.flagActiveDeliveriesForNgo(204L, "NGO authorization suspended by admin");
+
+        assertTrue(active1.getRoutingNotes().contains("[ADMIN_REVIEW_FLAGGED: NGO authorization changed (NGO authorization suspended by admin)]"));
+        assertTrue(active2.getRoutingNotes().contains("[ADMIN_REVIEW_FLAGGED: NGO authorization changed (NGO authorization suspended by admin)]"));
+        assertNull(completed.getRoutingNotes());
     }
 }

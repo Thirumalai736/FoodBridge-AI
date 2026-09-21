@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link as RouterLink, useNavigate as useRouterNavigate } from "react-router-dom";
 import { api } from "../services/api";
-import { UserPlus, Sparkles, User, ShieldAlert, CheckCircle2, ChevronRight, Truck, Landmark, Eye, EyeOff, Camera } from "lucide-react";
+import { UserPlus, Sparkles, User, ShieldAlert, CheckCircle2, ChevronRight, Truck, Landmark, Eye, EyeOff, Camera, Lock, Unlock } from "lucide-react";
 import RegistrationMapPicker from "../components/RegistrationMapPicker";
 import VolunteerSelfieModal from "../components/volunteer/VolunteerSelfieModal";
 export default function RegisterPage() {
@@ -26,6 +26,7 @@ export default function RegisterPage() {
   const [ngoDetails, setNgoDetails] = useState({
     ngoName: "",
     registrationNumber: "",
+    certificateUrl: "",
     panNumber: "",
     authorizedPersonName: "",
     mobileNumber: "",
@@ -36,63 +37,8 @@ export default function RegisterPage() {
     capacityKg: "200",
     preferredCategories: ["VEG_MEALS", "COOKED_FOOD"]
   });
-  const [verificationStatus, setVerificationStatus] = useState("IDLE");
-  const [verificationError, setVerificationError] = useState(null);
-  const [verifiedNgoInfo, setVerifiedNgoInfo] = useState(null);
-  const formatExpiryDate = (dateStr) => {
-    if (!dateStr) return "";
-    const parts = dateStr.split("-");
-    if (parts.length === 3) {
-      return `${parts[2]}-${parts[1]}-${parts[0]}`;
-    }
-    return dateStr;
-  };
   const updateNgoFields = (fields) => {
     setNgoDetails((prev) => ({ ...prev, ...fields }));
-    if ("registrationNumber" in fields) {
-      setVerificationStatus("IDLE");
-      setVerificationError(null);
-      setVerifiedNgoInfo(null);
-    }
-  };
-  const handleVerifyNgo = async () => {
-    if (!ngoDetails.registrationNumber.trim()) {
-      setVerificationStatus("FAILED");
-      setVerificationError("NGO Registration Number is required.");
-      return;
-    }
-    setVerificationStatus("VERIFYING");
-    setVerificationError(null);
-    setVerifiedNgoInfo(null);
-    try {
-      const result = await api.auth.verifyNgo({
-        registrationNumber: ngoDetails.registrationNumber.trim(),
-        ngoName: ngoDetails.ngoName.trim(),
-        authorizedPersonName: ngoDetails.authorizedPersonName.trim(),
-        registeredEmail: email.trim(),
-        registeredPhone: ngoDetails.mobileNumber.trim(),
-        address: ngoDetails.address.trim()
-      });
-      if (result.verified) {
-        setVerificationStatus("VERIFIED");
-        setVerificationError(null);
-        setVerifiedNgoInfo({
-          ngoName: result.ngoName,
-          registrationStatus: result.registrationStatus || "ACTIVE",
-          message: result.message
-        });
-        setNgoDetails((prev) => ({
-          ...prev,
-          ngoName: result.ngoName || prev.ngoName
-        }));
-      } else {
-        setVerificationStatus("FAILED");
-        setVerificationError(result.message || "NGO verification failed.");
-      }
-    } catch (err) {
-      setVerificationStatus("FAILED");
-      setVerificationError(err.message || "NGO registration number not found in authorized registry.");
-    }
   };
   const [volunteerDetails, setVolunteerDetails] = useState({
     fullName: "",
@@ -104,7 +50,11 @@ export default function RegisterPage() {
   });
   const [showSelfieModal, setShowSelfieModal] = useState(false);
   const sanitizePhoneInput = (val) => {
+    if (!val) return "";
     const digitsOnly = val.replace(/[^0-9]/g, "");
+    if (digitsOnly.length > 10 && (digitsOnly.startsWith("91") || digitsOnly.startsWith("0"))) {
+      return digitsOnly.slice(-10);
+    }
     return digitsOnly.slice(0, 10);
   };
   const renderPhoneValidation = (phoneNum) => {
@@ -119,15 +69,18 @@ export default function RegisterPage() {
           </p>}
       </div>;
   };
+  const isPasswordValid = (pwd) => {
+    return Boolean(pwd && pwd.length >= 8 && /[a-zA-Z]/.test(pwd) && /[^a-zA-Z]/.test(pwd));
+  };
   const renderPasswordValidation = (pwd) => {
     if (!pwd) return null;
-    const isValid = pwd.length >= 6;
+    const isValid = isPasswordValid(pwd);
     return <div className={`text-[11px] mt-1 font-bold flex items-center gap-1 ${isValid ? "text-emerald-600" : "text-rose-600"}`}>
-        <span>{isValid ? "\u2714 Password meets strength requirements" : "\u2716 Password must be at least 6 characters long."}</span>
+        <span>{isValid ? "\u2714 Password meets strength requirements" : "\u2716 Password must be at least 8 characters long and contain letters and numbers/symbols."}</span>
       </div>;
   };
   const isFormValid = () => {
-    if (!username.trim() || !email.trim() || password.length < 6) return false;
+    if (!username.trim() || !email.trim() || !isPasswordValid(password)) return false;
     if (role === "DONOR") {
       if (donorDetails.phone.length !== 10) return false;
       if (!donorLocation) return false;
@@ -135,7 +88,6 @@ export default function RegisterPage() {
     } else if (role === "NGO") {
       if (ngoDetails.mobileNumber.length !== 10) return false;
       if (!ngoLocation) return false;
-      if (verificationStatus !== "VERIFIED") return false;
       if (!ngoDetails.ngoName.trim() || !ngoDetails.authorizedPersonName.trim()) return false;
     } else if (role === "VOLUNTEER") {
       if (volunteerDetails.phone.length !== 10) return false;
@@ -165,6 +117,8 @@ export default function RegisterPage() {
     } else if (role === "NGO") {
       detailsPayload = {
         ...ngoDetails,
+        registrationNumber: ngoDetails.registrationNumber?.trim() || null,
+        certificateUrl: ngoDetails.certificateUrl?.trim() || null,
         latitude: ngoLocation?.latitude,
         longitude: ngoLocation?.longitude,
         streetAddress: ngoLocation?.streetAddress,
@@ -297,13 +251,13 @@ export default function RegisterPage() {
                 <div className="space-y-1.5">
                   <label className="block text-xs font-bold text-slate-500 uppercase tracking-wide">Email Address</label>
                   <input
-    type="email"
-    required
-    value={email}
-    onChange={(e) => setEmail(e.target.value)}
-    placeholder="name@organization.com"
-    className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-sm focus:border-primary focus:outline-none transition-all placeholder:text-slate-300"
-  />
+                    type="email"
+                    required
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="name@organization.com"
+                    className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-sm focus:border-primary focus:outline-none transition-all placeholder:text-slate-300"
+                  />
                 </div>
 
                 <div className="space-y-1.5">
@@ -407,148 +361,108 @@ export default function RegisterPage() {
 
             {role === "NGO" && <div className="space-y-4 bg-slate-50/50 p-6 rounded-2xl border border-slate-100 animate-scale-up">
                 <div className="border-b pb-4 border-slate-200/60 mb-2">
-                  <h3 className="font-extrabold text-slate-800 text-xs uppercase tracking-wider block">NGO Government Registry & Details</h3>
-                  <p className="text-[11px] text-slate-400 mt-0.5">Your organization must be verified against official government records before registering.</p>
+                  <h3 className="font-extrabold text-slate-800 text-xs uppercase tracking-wider block">NGO Community Partner Registration</h3>
+                  <p className="text-[11px] text-slate-500 mt-0.5">Any community NGO can register and access surplus donation summaries. Registration number and certificate are optional and allow administrator verification to unlock donation claims.</p>
                 </div>
 
                 <div className="grid sm:grid-cols-2 gap-4">
-                  {
-    /* NGO Legal Name */
-  }
+                  {/* NGO Legal Name */}
                   <div className="space-y-1.5">
                     <label className="block text-xs font-bold text-slate-500 uppercase tracking-wide">NGO Legal Name</label>
                     <input
-    type="text"
-    required
-    value={ngoDetails.ngoName}
-    onChange={(e) => updateNgoFields({ ngoName: e.target.value })}
-    placeholder="e.g. Helping Hands Foundation"
-    className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-secondary"
-  />
+                      type="text"
+                      required
+                      value={ngoDetails.ngoName}
+                      onChange={(e) => updateNgoFields({ ngoName: e.target.value })}
+                      placeholder="e.g. Helping Hands Foundation"
+                      className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-secondary"
+                    />
                   </div>
 
-                  {
-    /* Government Registration Code */
-  }
+                  {/* Authorized Person Name */}
                   <div className="space-y-1.5">
-                    <label className="block text-xs font-bold text-slate-500 uppercase tracking-wide">Government Registration Number</label>
+                    <label className="block text-xs font-bold text-slate-500 uppercase tracking-wide">Authorized Representative Name</label>
                     <input
-    type="text"
-    required
-    value={ngoDetails.registrationNumber}
-    onChange={(e) => updateNgoFields({ registrationNumber: e.target.value })}
-    placeholder="e.g. NGO-10001"
-    className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-secondary font-mono"
-  />
-                  </div>
-                </div>
-
-                {
-    /* Verification Section */
-  }
-                <div className="bg-white p-4 rounded-xl border border-slate-200/80 space-y-2">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 font-sans">
-                    <div className="space-y-0.5">
-                      <span className="text-xs font-extrabold text-slate-700">Official Status Check</span>
-                      <p className="text-[10px] text-slate-400 leading-tight">Click verify to authorize this NGO against government databases.</p>
-                    </div>
-                    <button
-    type="button"
-    onClick={handleVerifyNgo}
-    disabled={verificationStatus === "VERIFYING"}
-    className={`px-4 py-2.5 rounded-xl text-xs font-extrabold uppercase tracking-wide transition-all shrink-0 cursor-pointer ${verificationStatus === "VERIFYING" ? "bg-slate-100 text-slate-400 cursor-not-allowed" : "bg-secondary hover:bg-secondary-hover text-white shadow-3xs"}`}
-  >
-                      Verify NGO
-                    </button>
+                      type="text"
+                      required
+                      value={ngoDetails.authorizedPersonName}
+                      onChange={(e) => updateNgoFields({ authorizedPersonName: e.target.value })}
+                      placeholder="e.g. Dr. Ramesh Patel"
+                      className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-secondary"
+                    />
                   </div>
 
-                  {verificationStatus === "VERIFYING" && <div className="text-xs text-secondary font-bold animate-pulse flex items-center gap-2 mt-2 bg-blue-50/50 border border-blue-100 px-3 py-2.5 rounded-xl" id="verifying-status">
-                      <div className="w-4 h-4 border-2 border-secondary border-t-transparent rounded-full animate-spin" />
-                      <span>Verifying Government Registration...</span>
-                    </div>}
-                  {verificationStatus === "VERIFIED" && verifiedNgoInfo && <div className="text-xs text-emerald-900 flex flex-col gap-1 mt-2 bg-emerald-50 border border-emerald-200 p-4 rounded-xl shadow-xs" id="verified-status">
-                      <div className="flex items-center gap-1.5 text-sm font-extrabold text-emerald-800 mb-1">
-                        <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
-                        <span>✓ Verified against FoodBridge Authorized NGO Registry</span>
-                      </div>
-                      <div className="space-y-1 pl-6">
-                        <div className="text-sm font-bold text-slate-800">{verifiedNgoInfo.ngoName}</div>
-                        <div className="text-slate-600 text-[11px]">
-                          Registration Status: <span className="font-extrabold text-emerald-700">{verifiedNgoInfo.registrationStatus}</span>
-                        </div>
-                      </div>
-                    </div>}
-                  {verificationStatus === "FAILED" && <div className="text-xs text-rose-900 flex flex-col gap-1.5 mt-2 bg-rose-50 border border-rose-200 p-4 rounded-xl shadow-xs" id="failed-status">
-                      <div className="flex items-center gap-1.5 text-sm font-extrabold text-rose-800">
-                        <ShieldAlert className="w-5 h-5 text-rose-600 shrink-0" />
-                        <span>✗ {verificationError || "NGO Registration Number Not Found"}</span>
-                      </div>
-                    </div>}
-                </div>
-
-                <div className="grid sm:grid-cols-2 gap-4 font-sans">
-                  {
-    /* PAN Number (Optional) */
-  }
-                  <div className="space-y-1.5">
-                    <label className="block text-xs font-bold text-slate-500 uppercase tracking-wide">PAN Number (Optional)</label>
-                    <input
-    type="text"
-    value={ngoDetails.panNumber}
-    onChange={(e) => updateNgoFields({ panNumber: e.target.value })}
-    placeholder="e.g. ABCDE1234F"
-    className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-secondary font-mono"
-  />
-                  </div>
-
-                  {
-    /* Authorized Person Name */
-  }
-                  <div className="space-y-1.5">
-                    <label className="block text-xs font-bold text-slate-500 uppercase tracking-wide">Authorized Person Name</label>
-                    <input
-    type="text"
-    required
-    value={ngoDetails.authorizedPersonName}
-    onChange={(e) => updateNgoFields({ authorizedPersonName: e.target.value })}
-    placeholder="e.g. Dr. Ramesh Patel"
-    className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-secondary"
-  />
-                  </div>
-
-                  {
-    /* Mobile Number */
-  }
+                  {/* Mobile Number */}
                   <div className="space-y-1.5">
                     <label className="block text-xs font-bold text-slate-500 uppercase tracking-wide">Mobile Number</label>
                     <input
-    type="text"
-    required
-    value={ngoDetails.mobileNumber}
-    onChange={(e) => updateNgoFields({ mobileNumber: sanitizePhoneInput(e.target.value), contactPhone: sanitizePhoneInput(e.target.value) })}
-    placeholder="e.g. 9876543210"
-    className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-secondary"
-  />
+                      type="text"
+                      required
+                      value={ngoDetails.mobileNumber}
+                      onChange={(e) => updateNgoFields({ mobileNumber: sanitizePhoneInput(e.target.value), contactPhone: sanitizePhoneInput(e.target.value) })}
+                      placeholder="e.g. 9876543210"
+                      className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-secondary"
+                    />
                     {renderPhoneValidation(ngoDetails.mobileNumber)}
                   </div>
 
-                  {
-    /* Depot Storage Capacity (KG) */
-  }
+                  {/* FoodBridge Registration Number (Optional) */}
+                  <div className="space-y-1.5">
+                    <div className="flex justify-between items-center">
+                      <label className="block text-xs font-bold text-slate-500 uppercase tracking-wide">Registration Number (Optional)</label>
+                      <span className="text-[10px] text-slate-400 font-mono">Optional</span>
+                    </div>
+                    <input
+                      type="text"
+                      value={ngoDetails.registrationNumber}
+                      onChange={(e) => updateNgoFields({ registrationNumber: e.target.value })}
+                      placeholder="e.g. NGO-10001 (Optional)"
+                      className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-secondary font-mono"
+                    />
+                    <p className="text-[10px] text-slate-400 leading-tight">Optional. Provide if available for administrative verification.</p>
+                  </div>
+
+                  {/* Registration Certificate URL (Optional) */}
+                  <div className="space-y-1.5">
+                    <div className="flex justify-between items-center">
+                      <label className="block text-xs font-bold text-slate-500 uppercase tracking-wide">Certificate / Document Link (Optional)</label>
+                      <span className="text-[10px] text-slate-400 font-mono">Optional</span>
+                    </div>
+                    <input
+                      type="text"
+                      value={ngoDetails.certificateUrl}
+                      onChange={(e) => updateNgoFields({ certificateUrl: e.target.value })}
+                      placeholder="e.g. https://example.org/cert.pdf (Optional)"
+                      className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-secondary font-mono"
+                    />
+                    <p className="text-[10px] text-slate-400 leading-tight">Optional. Link to verification certificate or authorization letter.</p>
+                  </div>
+
+                  {/* PAN Number (Optional) */}
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-bold text-slate-500 uppercase tracking-wide">PAN Number (Optional)</label>
+                    <input
+                      type="text"
+                      value={ngoDetails.panNumber}
+                      onChange={(e) => updateNgoFields({ panNumber: e.target.value })}
+                      placeholder="e.g. ABCDE1234F"
+                      className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-secondary font-mono"
+                    />
+                  </div>
+
+                  {/* Depot Storage Capacity (KG) */}
                   <div className="space-y-1.5">
                     <label className="block text-xs font-bold text-slate-500 uppercase tracking-wide">Depot Storage Capacity (KG)</label>
                     <input
-    type="number"
-    required
-    value={ngoDetails.capacityKg}
-    onChange={(e) => updateNgoFields({ capacityKg: e.target.value })}
-    className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-secondary"
-  />
+                      type="number"
+                      required
+                      value={ngoDetails.capacityKg}
+                      onChange={(e) => updateNgoFields({ capacityKg: e.target.value })}
+                      className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-secondary"
+                    />
                   </div>
 
-                  {
-    /* State */
-  }
+                  {/* State */}
                   <div className="space-y-1.5">
                     <label className="block text-xs font-bold text-slate-500 uppercase tracking-wide">State</label>
                     <input

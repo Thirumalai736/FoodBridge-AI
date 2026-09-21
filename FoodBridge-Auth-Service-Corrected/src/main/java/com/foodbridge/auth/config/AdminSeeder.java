@@ -89,5 +89,16 @@ public class AdminSeeder implements CommandLineRunner {
                 "INACTIVE"
             ));
         }
+        if (!authorizedNgoRepository.existsByRegistrationNumberIgnoreCase("NGO-10004")) {
+            authorizedNgoRepository.save(new AuthorizedNgo(
+                "NGO-100004",
+                "Community Food Care",
+                "Suthan SV",
+                "sakthiprabu0706@gmail.com",
+                "9842340839",
+                "Coimbatore",
+                "ACTIVE"
+            ));
+        }
     }
 }

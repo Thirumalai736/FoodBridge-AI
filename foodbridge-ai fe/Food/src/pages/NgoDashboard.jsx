@@ -16,6 +16,8 @@ import {
   Info,
   MapPin,
   AlertCircle,
+  AlertTriangle,
+  ShieldAlert,
   Camera
 } from "lucide-react";
 import NgoDonationManagement from "../components/ngo/NgoDonationManagement";
@@ -84,6 +86,14 @@ export default function NgoDashboard() {
     const ngoId = user?.id || user?.profileId;
     if (!user || !ngoId) {
       setFeedback({ type: "error", message: "Authenticated NGO ID is missing." });
+      return;
+    }
+    const vStatus = (user?.ngoVerificationStatus || "PENDING").toUpperCase();
+    if (vStatus !== "VERIFIED") {
+      setFeedback({
+        type: "error",
+        message: `Forbidden: Only VERIFIED NGOs are authorized to claim donations. Your current verification status is ${vStatus}.`
+      });
       return;
     }
     if (!donationId) {
@@ -155,9 +165,31 @@ export default function NgoDashboard() {
   }
             <div className="bg-white border border-slate-200 rounded-2xl p-5 md:p-6 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-xs">
               <div className="space-y-1">
-                <div className="inline-flex items-center space-x-1 bg-emerald-50 text-emerald-800 border border-emerald-250/50 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider">
-                  <Sparkles className="w-3 h-3 text-emerald-600" />
-                  <span>Accredited Rescue Node</span>
+                <div className="flex items-center gap-2 flex-wrap">
+                  {user?.ngoVerificationStatus === "VERIFIED" ? (
+                    <span className="inline-flex items-center space-x-1.5 bg-emerald-50 text-emerald-800 border border-emerald-300 px-3 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider">
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                      <span>Verified NGO</span>
+                    </span>
+                  ) : user?.ngoVerificationStatus === "SUSPENDED" ? (
+                    <span className="inline-flex items-center space-x-1.5 bg-orange-50 text-orange-800 border border-orange-300 px-3 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider">
+                      <AlertTriangle className="w-3.5 h-3.5 text-orange-600" />
+                      <span>Authorization Suspended</span>
+                    </span>
+                  ) : user?.ngoVerificationStatus === "REJECTED" ? (
+                    <span className="inline-flex items-center space-x-1.5 bg-rose-50 text-rose-800 border border-rose-300 px-3 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider">
+                      <ShieldAlert className="w-3.5 h-3.5 text-rose-600" />
+                      <span>Verification Rejected</span>
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center space-x-1.5 bg-amber-50 text-amber-800 border border-amber-300 px-3 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider">
+                      <AlertCircle className="w-3.5 h-3.5 text-amber-600" />
+                      <span>Pending Verification</span>
+                    </span>
+                  )}
+                  <span className="text-[10px] text-slate-400 font-mono">
+                    Account Status: <strong className="text-slate-700">{user?.accountStatus || user?.status || "ACTIVE"}</strong>
+                  </span>
                 </div>
                 <h1 className="text-2xl font-black text-slate-900 tracking-tight flex items-center gap-2">
                   <Building className="w-6 h-6 text-emerald-600 shrink-0" /> Welcome to your NGO Command Center.
@@ -181,6 +213,40 @@ export default function NgoDashboard() {
                 </div>
               </div>
             </div>
+
+            {user?.ngoVerificationStatus !== "VERIFIED" && (
+              <div className={`p-4 rounded-2xl border flex items-start gap-3 shadow-3xs ${
+                user?.ngoVerificationStatus === "SUSPENDED"
+                  ? "bg-orange-50 border-orange-200 text-orange-950"
+                  : user?.ngoVerificationStatus === "REJECTED"
+                  ? "bg-rose-50 border-rose-200 text-rose-950"
+                  : "bg-amber-50 border-amber-200 text-amber-950"
+              }`}>
+                {user?.ngoVerificationStatus === "SUSPENDED" ? (
+                  <AlertTriangle className="w-5 h-5 shrink-0 text-orange-600 mt-0.5" />
+                ) : user?.ngoVerificationStatus === "REJECTED" ? (
+                  <ShieldAlert className="w-5 h-5 shrink-0 text-rose-600 mt-0.5" />
+                ) : (
+                  <AlertCircle className="w-5 h-5 shrink-0 text-amber-600 mt-0.5" />
+                )}
+                <div className="space-y-1">
+                  <h4 className="font-bold text-xs uppercase tracking-wide">
+                    {user?.ngoVerificationStatus === "SUSPENDED"
+                      ? "NGO Authorization Suspended"
+                      : user?.ngoVerificationStatus === "REJECTED"
+                      ? "NGO Verification Rejected"
+                      : "Pending Administrator Verification"}
+                  </h4>
+                  <p className="text-xs leading-relaxed">
+                    {user?.ngoVerificationStatus === "SUSPENDED"
+                      ? "Your NGO authorization has been suspended by administrators. Donation claim permissions and exact donor location data are restricted until an administrator restores verified authorization."
+                      : user?.ngoVerificationStatus === "REJECTED"
+                      ? "Your organization verification was rejected by administrators. You cannot claim food donations. Please reach out to administrators or submit updated documentation."
+                      : "Your NGO account is currently in PENDING verification status. You can browse sanitized donation summaries and update your organization profile. To claim donations and receive exact pickup coordinates, an administrator must verify your account."}
+                  </p>
+                </div>
+              </div>
+            )}
 
             {
     /* Split Grid - 2/3 Table lists, 1/3 Right-side Operations Desk */
@@ -260,9 +326,15 @@ export default function NgoDashboard() {
                                     <td className="px-5 py-3.5 text-right font-medium">
                                       <div className="flex items-center justify-end gap-2">
                                         <button
-    onClick={() => handleAcceptDonation(d.id)}
-    className="bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 rounded-xl text-[10px] font-black inline-flex items-center gap-1 transition-all shadow-3xs cursor-pointer"
-  >
+                                          onClick={() => handleAcceptDonation(d.id)}
+                                          disabled={user?.ngoVerificationStatus !== "VERIFIED"}
+                                          title={user?.ngoVerificationStatus !== "VERIFIED" ? `Verification required to claim donations (Current status: ${user?.ngoVerificationStatus || "PENDING"})` : "Claim and accept this donation"}
+                                          className={`px-3 py-1.5 rounded-xl text-[10px] font-black inline-flex items-center gap-1 transition-all shadow-3xs ${
+                                            user?.ngoVerificationStatus === "VERIFIED"
+                                              ? "bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer"
+                                              : "bg-slate-200 text-slate-400 cursor-not-allowed"
+                                          }`}
+                                        >
                                           <CheckCircle2 className="w-3 h-3" /> Accept Donation
                                         </button>
                                         <Link
