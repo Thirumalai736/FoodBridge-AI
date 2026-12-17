@@ -34,7 +34,7 @@ public class NgoController {
 
     @GetMapping("/ngo/{id}/available-donations")
     public ResponseEntity<List<FoodDonationResponseDTO>> getAvailableDonationsForNgo(@PathVariable Long id) {
-        return ResponseEntity.ok(donationService.getAvailableDonationsSanitizedDTO());
+        return ResponseEntity.ok(donationService.getAvailableDonationsSanitizedDTO(id));
     }
 
     @GetMapping("/ngo/user/{userId}")

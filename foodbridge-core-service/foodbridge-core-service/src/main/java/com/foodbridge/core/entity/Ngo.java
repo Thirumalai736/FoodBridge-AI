@@ -21,6 +21,8 @@ public class Ngo {
     private String city;
     private Double capacityKg;
     private String verificationStatus;
+    private String accountStatus; // ACTIVE, INACTIVE, SUSPENDED, PENDING, REJECTED
+    private Boolean active;
     private Double latitude;
     private Double longitude;
     private java.util.List<String> acceptedFoodTypes;
@@ -132,6 +134,22 @@ public class Ngo {
         this.verificationStatus = verificationStatus;
     }
 
+    public String getAccountStatus() {
+        return accountStatus;
+    }
+
+    public void setAccountStatus(String accountStatus) {
+        this.accountStatus = accountStatus;
+    }
+
+    public Boolean getActive() {
+        return active;
+    }
+
+    public void setActive(Boolean active) {
+        this.active = active;
+    }
+
     public Double getLatitude() {
         return latitude;
     }
@@ -236,6 +254,16 @@ public class Ngo {
             return this;
         }
 
+        public Builder accountStatus(String accountStatus) {
+            this.accountStatus = accountStatus;
+            return this;
+        }
+
+        public Builder active(Boolean active) {
+            this.active = active;
+            return this;
+        }
+
         public Builder latitude(Double latitude) {
             this.latitude = latitude;
             return this;
@@ -246,9 +274,14 @@ public class Ngo {
             return this;
         }
 
+        private String accountStatus;
+        private Boolean active;
+
         public Ngo build() {
             Ngo n = new Ngo(id, userId, ngoName, registrationNumber, contactPerson, phone, email, address, city, capacityKg, verificationStatus, latitude, longitude);
             n.setAcceptedFoodTypes(this.acceptedFoodTypes);
+            n.setAccountStatus(this.accountStatus);
+            n.setActive(this.active);
             return n;
         }
     }

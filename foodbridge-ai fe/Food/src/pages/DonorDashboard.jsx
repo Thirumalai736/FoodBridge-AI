@@ -297,7 +297,12 @@ export default function DonorDashboard() {
   const [sandboxResult, setSandboxResult] = useState({
     predicted_leftover_quantity: 19.8,
     waste_risk_score: 18,
-    confidence_score: 94,
+    confidence_score: null,
+    confidenceAvailable: false,
+    modelStatus: "DEMO_BOOTSTRAP",
+    modelSource: "SYNTHETIC_DEMO_DATA",
+    fallbackUsed: false,
+    modelVersion: "SMILE_RIDGE_REGRESSION_V1",
     recommendation: "Increase preparation efficiency or contact local NGO 'Annapurna Trust' 2 hours prior."
   });
   const [calculating, setCalculating] = useState(false);
@@ -1097,7 +1102,10 @@ export default function DonorDashboard() {
                           </div>
                           <div>
                             <span className="text-[10px] text-indigo-600 uppercase font-bold tracking-wider block">Pattern Confidence</span>
-                            <span className="text-2xl font-black text-emerald-600">{analysisReport.confidenceScore}% <span className="text-xs font-semibold">R²</span></span>
+                            <span className="text-2xl font-black text-emerald-600">
+                              {analysisReport.confidenceScore != null ? `${analysisReport.confidenceScore}% ` : "Not available — rule-based fallback"}
+                              {analysisReport.confidenceScore != null && <span className="text-xs font-semibold">R²</span>}
+                            </span>
                           </div>
                           <div>
                             <span className="text-[10px] text-indigo-600 uppercase font-bold tracking-wider block">Primary Risk Source</span>
@@ -1334,12 +1342,34 @@ export default function DonorDashboard() {
                           </div>
                           <div className="flex justify-between items-center">
                             <span className="text-[10px] text-slate-500 font-bold uppercase tracking-wider">Waste Risk Score</span>
-                            <span className="font-extrabold text-amber-600">{sandboxResult.waste_risk_score}%</span>
+                            <span className="font-extrabold text-amber-600">{sandboxResult.waste_risk_score != null ? `${sandboxResult.waste_risk_score}%` : "N/A"}</span>
                           </div>
                           <div className="flex justify-between items-center">
-                            <span className="text-[10px] text-slate-500 font-bold uppercase tracking-wider">Confidence Score</span>
-                            <span className="font-extrabold text-blue-600">{sandboxResult.confidence_score}%</span>
+                            <span className="text-[10px] text-slate-500 font-bold uppercase tracking-wider">Confidence</span>
+                            <span className="font-extrabold text-blue-600">
+                              {sandboxResult.confidenceAvailable && sandboxResult.confidence_score != null
+                                ? `${sandboxResult.confidence_score}%`
+                                : "Confidence: Not available — rule-based fallback"}
+                            </span>
                           </div>
+                          <div className="flex justify-between items-center">
+                            <span className="text-[10px] text-slate-500 font-bold uppercase tracking-wider">Model Status</span>
+                            <span className="font-mono text-slate-700 text-[11px]">{sandboxResult.modelStatus || "N/A"}</span>
+                          </div>
+                          <div className="flex justify-between items-center">
+                            <span className="text-[10px] text-slate-500 font-bold uppercase tracking-wider">Model Source</span>
+                            <span className="font-mono text-slate-700 text-[11px]">{sandboxResult.modelSource || "N/A"}</span>
+                          </div>
+                          <div className="flex justify-between items-center">
+                            <span className="text-[10px] text-slate-500 font-bold uppercase tracking-wider">Fallback Used</span>
+                            <span className="font-semibold text-slate-700">{sandboxResult.fallbackUsed ? "Yes (Rule-based)" : "No"}</span>
+                          </div>
+                          {sandboxResult.modelVersion && (
+                            <div className="flex justify-between items-center">
+                              <span className="text-[10px] text-slate-500 font-bold uppercase tracking-wider">Model Version</span>
+                              <span className="font-mono text-slate-600 text-[11px]">{sandboxResult.modelVersion}</span>
+                            </div>
+                          )}
                           {sandboxResult.recommendation && (
                             <div className="pt-2 border-t border-slate-200/60">
                               <span className="text-[9px] text-slate-400 font-bold uppercase block mb-1">AI Recommendation</span>

@@ -36,11 +36,12 @@ export default function AdminAiDashboardSection({ aiMetrics, onRefresh }) {
 
   const flaggedDonations = aiMetrics?.flaggedDonationsCount || 0;
   const flaggedUsers = aiMetrics?.flaggedUsersCount || 0;
-  const modelVersion = modelMetrics?.modelVersion || "FB-ML-SURPLUS-v1.0";
-  const rSquared = modelMetrics?.rSquared != null ? `${Math.round(modelMetrics.rSquared * 1000) / 10}%` : "95.3%";
-  const maeKg = modelMetrics?.maeKg != null ? `${modelMetrics.maeKg} kg` : "2.5 kg";
-  const rmseKg = modelMetrics?.rmseKg != null ? `${modelMetrics.rmseKg} kg` : "3.2 kg";
-  const sampleSize = modelMetrics?.trainingSampleSize || 500;
+  const modelVersion = modelMetrics?.modelVersion || "SMILE_RIDGE_REGRESSION_V1";
+  const metricsType = modelMetrics?.metricsType || (modelMetrics?.modelStatus === "DEMO_BOOTSTRAP" ? "DEMO_METRICS" : null);
+  const rSquared = modelMetrics?.rSquared != null ? `${Math.round(modelMetrics.rSquared * 1000) / 10}%` : "Pending Data";
+  const maeKg = modelMetrics?.maeKg != null ? `${modelMetrics.maeKg} kg` : "Pending Data";
+  const rmseKg = modelMetrics?.rmseKg != null ? `${modelMetrics.rmseKg} kg` : "Pending Data";
+  const sampleSize = modelMetrics?.trainingSampleSize ?? 0;
 
   return (
     <div className="space-y-6" id="admin-ai-dashboard-section">
@@ -80,7 +81,7 @@ export default function AdminAiDashboardSection({ aiMetrics, onRefresh }) {
           </div>
           <p className="text-3xl font-black text-slate-900">{rSquared}</p>
           <span className="text-[10px] text-emerald-600 font-bold block">
-            Trained on {sampleSize} empirical catering records
+            {metricsType ? `[${metricsType}] ` : ""}Trained on {sampleSize} {metricsType === "DEMO_METRICS" ? "synthetic baseline" : "empirical"} records
           </span>
         </div>
 

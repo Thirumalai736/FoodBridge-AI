@@ -41,4 +41,14 @@ public class AiPredictionController {
             return ResponseEntity.badRequest().body(java.util.Map.of("error", "Bad Request", "message", e.getMessage()));
         }
     }
+
+    @PostMapping("/retrain")
+    public ResponseEntity<?> retrain() {
+        try {
+            java.util.Map<String, Object> result = predictionService.retrainModel();
+            return ResponseEntity.ok(result);
+        } catch (Exception e) {
+            return ResponseEntity.internalServerError().body(java.util.Map.of("error", "Internal Error", "message", e.getMessage()));
+        }
+    }
 }

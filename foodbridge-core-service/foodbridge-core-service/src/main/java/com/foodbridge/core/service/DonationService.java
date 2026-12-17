@@ -14,7 +14,10 @@ import org.springframework.data.mongodb.core.query.Query;
 import org.springframework.data.mongodb.core.query.Update;
 import org.springframework.stereotype.Service;
 
+import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.stream.Collectors;
@@ -22,12 +25,19 @@ import java.util.stream.Collectors;
 @Service
 public class DonationService {
 
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(DonationService.class);
+
     private static final Set<String> VALID_STATUSES = new HashSet<>(Arrays.asList(
             "CREATED",
+            "AVAILABLE",
+            "CLAIMED_BY_NGO",
             "NGO_ACCEPTED",
             "WAITING_FOR_VOLUNTEER",
+            "VOLUNTEER_ASSIGNMENT_PENDING",
             "VOLUNTEER_ASSIGNED",
             "VOLUNTEER_ACCEPTED",
+            "VOLUNTEER_REJECTED",
+            "REASSIGNMENT_REQUIRED",
             "EN_ROUTE_TO_DONOR",
             "AT_DONOR",
             "PICKED_UP",
@@ -48,17 +58,24 @@ public class DonationService {
     private static final Map<String, Set<String>> ALLOWED_TRANSITIONS = new HashMap<>();
 
     static {
-        ALLOWED_TRANSITIONS.put("CREATED", Set.of("NGO_ACCEPTED", "CANCELLED"));
-        ALLOWED_TRANSITIONS.put("NGO_ACCEPTED", Set.of("VOLUNTEER_ASSIGNED", "WAITING_FOR_VOLUNTEER", "VOLUNTEER_ACCEPTED", "EN_ROUTE_TO_DONOR", "AT_DONOR", "PICKED_UP", "CANCELLED", "RETURN_INITIATED", "REJECTED"));
+        ALLOWED_TRANSITIONS.put("CREATED", Set.of("NGO_OFFERED", "WAITING_FOR_NGO", "NGO_ACCEPTED", "CLAIMED_BY_NGO", "CANCELLED", "EXPIRED"));
+        ALLOWED_TRANSITIONS.put("AVAILABLE", Set.of("NGO_OFFERED", "WAITING_FOR_NGO", "NGO_ACCEPTED", "CLAIMED_BY_NGO", "CANCELLED", "EXPIRED"));
+        ALLOWED_TRANSITIONS.put("NGO_OFFERED", Set.of("NGO_OFFERED", "WAITING_FOR_NGO", "NGO_ACCEPTED", "CLAIMED_BY_NGO", "CANCELLED", "EXPIRED"));
+        ALLOWED_TRANSITIONS.put("WAITING_FOR_NGO", Set.of("NGO_OFFERED", "NGO_ACCEPTED", "CLAIMED_BY_NGO", "CANCELLED", "EXPIRED"));
+        ALLOWED_TRANSITIONS.put("CLAIMED_BY_NGO", Set.of("VOLUNTEER_ASSIGNED", "VOLUNTEER_ASSIGNMENT_PENDING", "WAITING_FOR_VOLUNTEER", "VOLUNTEER_ACCEPTED", "EN_ROUTE_TO_DONOR", "AT_DONOR", "PICKED_UP", "CANCELLED", "RETURN_INITIATED", "REJECTED"));
+        ALLOWED_TRANSITIONS.put("NGO_ACCEPTED", Set.of("VOLUNTEER_ASSIGNED", "VOLUNTEER_ASSIGNMENT_PENDING", "WAITING_FOR_VOLUNTEER", "VOLUNTEER_ACCEPTED", "EN_ROUTE_TO_DONOR", "AT_DONOR", "PICKED_UP", "CANCELLED", "RETURN_INITIATED", "REJECTED"));
         ALLOWED_TRANSITIONS.put("WAITING_FOR_VOLUNTEER", Set.of("VOLUNTEER_ASSIGNED", "VOLUNTEER_ACCEPTED", "NGO_ACCEPTED", "CANCELLED", "REJECTED"));
-        ALLOWED_TRANSITIONS.put("VOLUNTEER_ASSIGNED", Set.of("VOLUNTEER_ACCEPTED", "WAITING_FOR_VOLUNTEER", "EN_ROUTE_TO_DONOR", "AT_DONOR", "PICKED_UP", "NGO_ACCEPTED", "CANCELLED", "RETURN_INITIATED", "REJECTED"));
+        ALLOWED_TRANSITIONS.put("VOLUNTEER_ASSIGNMENT_PENDING", Set.of("VOLUNTEER_ASSIGNED", "VOLUNTEER_ACCEPTED", "NGO_ACCEPTED", "CANCELLED", "REJECTED"));
+        ALLOWED_TRANSITIONS.put("VOLUNTEER_ASSIGNED", Set.of("VOLUNTEER_ACCEPTED", "VOLUNTEER_REJECTED", "REASSIGNMENT_REQUIRED", "WAITING_FOR_VOLUNTEER", "VOLUNTEER_ASSIGNMENT_PENDING", "EN_ROUTE_TO_DONOR", "AT_DONOR", "PICKED_UP", "NGO_ACCEPTED", "CANCELLED", "RETURN_INITIATED", "REJECTED"));
+        ALLOWED_TRANSITIONS.put("VOLUNTEER_REJECTED", Set.of("VOLUNTEER_ASSIGNED", "WAITING_FOR_VOLUNTEER", "VOLUNTEER_ASSIGNMENT_PENDING", "CANCELLED"));
+        ALLOWED_TRANSITIONS.put("REASSIGNMENT_REQUIRED", Set.of("VOLUNTEER_ASSIGNED", "WAITING_FOR_VOLUNTEER", "VOLUNTEER_ASSIGNMENT_PENDING", "CANCELLED"));
         ALLOWED_TRANSITIONS.put("VOLUNTEER_ACCEPTED", Set.of("EN_ROUTE_TO_DONOR", "AT_DONOR", "PICKED_UP", "CANCELLED", "RETURN_INITIATED", "REJECTED"));
         ALLOWED_TRANSITIONS.put("EN_ROUTE_TO_DONOR", Set.of("AT_DONOR", "PICKED_UP", "CANCELLED", "RETURN_INITIATED", "REJECTED"));
-        ALLOWED_TRANSITIONS.put("AT_DONOR", Set.of("PICKED_UP", "IN_TRANSIT", "SAFETY_REVIEW_PENDING", "REJECTED_FOOD_SAFETY", "CANCELLED", "RETURN_INITIATED", "REJECTED"));
+        ALLOWED_TRANSITIONS.put("AT_DONOR", Set.of("PICKED_UP", "SAFETY_REVIEW_PENDING", "REJECTED_FOOD_SAFETY", "CANCELLED", "RETURN_INITIATED", "REJECTED"));
         ALLOWED_TRANSITIONS.put("SAFETY_REVIEW_PENDING", Set.of("AT_DONOR", "PICKED_UP", "REJECTED_FOOD_SAFETY", "CANCELLED"));
         ALLOWED_TRANSITIONS.put("REJECTED_FOOD_SAFETY", Set.of("CANCELLED", "RETURN_COMPLETED"));
-        ALLOWED_TRANSITIONS.put("PICKED_UP", Set.of("IN_TRANSIT", "AT_NGO", "DELIVERED", "COMPLETED", "CANCELLED", "RETURN_INITIATED", "REJECTED"));
-        ALLOWED_TRANSITIONS.put("IN_TRANSIT", Set.of("AT_NGO", "DELIVERED", "COMPLETED", "CANCELLED", "RETURN_INITIATED", "REJECTED"));
+        ALLOWED_TRANSITIONS.put("PICKED_UP", Set.of("IN_TRANSIT", "CANCELLED", "RETURN_INITIATED", "REJECTED"));
+        ALLOWED_TRANSITIONS.put("IN_TRANSIT", Set.of("AT_NGO", "CANCELLED", "RETURN_INITIATED", "REJECTED"));
         ALLOWED_TRANSITIONS.put("AT_NGO", Set.of("DELIVERED", "COMPLETED", "CANCELLED", "RETURN_INITIATED", "REJECTED"));
         ALLOWED_TRANSITIONS.put("DELIVERED", Set.of("COMPLETED", "CANCELLED", "RETURN_INITIATED", "REJECTED"));
         ALLOWED_TRANSITIONS.put("REJECTED", Set.of("RETURN_INITIATED", "RETURN_COMPLETED", "CANCELLED"));
@@ -77,6 +94,8 @@ public class DonationService {
     private final VolunteerRepository volunteerRepository;
     private final AuthServiceClient authServiceClient;
     private final MongoTemplate mongoTemplate;
+    private final com.foodbridge.core.client.AiServiceClient aiServiceClient;
+    private final NgoOfferService ngoOfferService;
 
     public DonationService(FoodDonationRepository donationRepository,
                            NgoRepository ngoRepository,
@@ -87,6 +106,36 @@ public class DonationService {
                            VolunteerRepository volunteerRepository,
                            AuthServiceClient authServiceClient,
                            MongoTemplate mongoTemplate) {
+        this(donationRepository, ngoRepository, volunteerAssignmentService, notificationService,
+                deliveryTrackingRepository, assignmentRepository, volunteerRepository, authServiceClient, mongoTemplate, null, null);
+    }
+
+    public DonationService(FoodDonationRepository donationRepository,
+                           NgoRepository ngoRepository,
+                           VolunteerAssignmentService volunteerAssignmentService,
+                           NotificationService notificationService,
+                           DeliveryTrackingRepository deliveryTrackingRepository,
+                           VolunteerAssignmentRepository assignmentRepository,
+                           VolunteerRepository volunteerRepository,
+                           AuthServiceClient authServiceClient,
+                           MongoTemplate mongoTemplate,
+                           com.foodbridge.core.client.AiServiceClient aiServiceClient) {
+        this(donationRepository, ngoRepository, volunteerAssignmentService, notificationService,
+                deliveryTrackingRepository, assignmentRepository, volunteerRepository, authServiceClient, mongoTemplate, aiServiceClient, null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public DonationService(FoodDonationRepository donationRepository,
+                           NgoRepository ngoRepository,
+                           VolunteerAssignmentService volunteerAssignmentService,
+                           NotificationService notificationService,
+                           DeliveryTrackingRepository deliveryTrackingRepository,
+                           VolunteerAssignmentRepository assignmentRepository,
+                           VolunteerRepository volunteerRepository,
+                           AuthServiceClient authServiceClient,
+                           MongoTemplate mongoTemplate,
+                           @org.springframework.beans.factory.annotation.Autowired(required = false) com.foodbridge.core.client.AiServiceClient aiServiceClient,
+                           @org.springframework.beans.factory.annotation.Autowired(required = false) NgoOfferService ngoOfferService) {
         this.donationRepository = donationRepository;
         this.ngoRepository = ngoRepository;
         this.volunteerAssignmentService = volunteerAssignmentService;
@@ -96,6 +145,8 @@ public class DonationService {
         this.volunteerRepository = volunteerRepository;
         this.authServiceClient = authServiceClient;
         this.mongoTemplate = mongoTemplate;
+        this.aiServiceClient = aiServiceClient;
+        this.ngoOfferService = ngoOfferService;
     }
 
     public List<FoodDonation> getAllDonations() {
@@ -187,7 +238,35 @@ public class DonationService {
     public FoodDonationResponseDTO toDTO(FoodDonation donation, Long authUserId, boolean isAdmin) {
         if (donation == null) return null;
         boolean authorized = isAuthorizedForFullLocation(donation, authUserId, isAdmin);
-        return FoodDonationResponseDTO.fromEntity(donation, authorized);
+        FoodDonationResponseDTO dto = FoodDonationResponseDTO.fromEntity(donation, authorized);
+        List<VolunteerAssignment> assignments = assignmentRepository.findByDonationId(donation.getId());
+        if (assignments != null && !assignments.isEmpty()) {
+            VolunteerAssignment assignment = assignments.stream()
+                    .filter(a -> a != null && !"EXPIRED".equalsIgnoreCase(a.getStatus()) && !"REJECTED".equalsIgnoreCase(a.getStatus()) && !"CANCELLED".equalsIgnoreCase(a.getStatus()))
+                    .reduce((first, second) -> second)
+                    .orElseGet(() -> assignments.get(assignments.size() - 1));
+
+            boolean isTerminalAssignment = "EXPIRED".equalsIgnoreCase(assignment.getStatus()) || "REJECTED".equalsIgnoreCase(assignment.getStatus()) || "CANCELLED".equalsIgnoreCase(assignment.getStatus());
+            boolean isWaitingDonation = "WAITING_FOR_VOLUNTEER".equalsIgnoreCase(donation.getStatus()) || "VOLUNTEER_ASSIGNMENT_PENDING".equalsIgnoreCase(donation.getStatus()) || "REASSIGNMENT_REQUIRED".equalsIgnoreCase(donation.getStatus());
+
+            if (!isTerminalAssignment || !isWaitingDonation) {
+                dto.setAssignedVolunteerId(assignment.getVolunteerId() != null ? assignment.getVolunteerId() : assignment.getVolunteerUserId());
+                dto.setAssignedVolunteerName(assignment.getVolunteerName());
+                if (authorized) {
+                    Map<String, Object> volMap = new HashMap<>();
+                    volMap.put("id", dto.getAssignedVolunteerId());
+                    volMap.put("name", assignment.getVolunteerName());
+                    volMap.put("status", assignment.getStatus());
+                    volMap.put("eta", assignment.getEta());
+                    dto.setVolunteer(volMap);
+                }
+            } else {
+                dto.setAssignedVolunteerId(null);
+                dto.setAssignedVolunteerName(null);
+                dto.setVolunteer(null);
+            }
+        }
+        return dto;
     }
 
     public List<FoodDonationResponseDTO> getAllDonationsDTO(Long authUserId, boolean isAdmin) {
@@ -200,9 +279,26 @@ public class DonationService {
     }
 
     public List<FoodDonationResponseDTO> getAvailableDonationsSanitizedDTO() {
-        List<FoodDonation> available = donationRepository.findByStatus("CREATED");
+        return getAvailableDonationsSanitizedDTO(null);
+    }
+
+    public List<FoodDonationResponseDTO> getAvailableDonationsSanitizedDTO(Long authNgoUserId) {
+        List<FoodDonation> list;
+        if (authNgoUserId != null && ngoOfferService != null) {
+            Set<Long> offeredIds = ngoOfferService.getActiveOfferedDonationIdsForNgo(authNgoUserId);
+            if (offeredIds == null || offeredIds.isEmpty()) {
+                list = Collections.emptyList();
+            } else {
+                list = new ArrayList<>();
+                for (Long did : offeredIds) {
+                    donationRepository.findById(did).ifPresent(list::add);
+                }
+            }
+        } else {
+            list = donationRepository.findByStatus("CREATED");
+        }
         List<FoodDonationResponseDTO> dtos = new ArrayList<>();
-        for (FoodDonation d : available) {
+        for (FoodDonation d : list) {
             dtos.add(FoodDonationResponseDTO.fromEntity(d, false));
         }
         return dtos;
@@ -234,16 +330,44 @@ public class DonationService {
         if (donation.getCreatedAt() == null) {
             donation.setCreatedAt(LocalDateTime.now());
         }
-        if (donation.getFreshnessScore() == null) donation.setFreshnessScore(92.0);
-        if (donation.getSafetyScore() == null) donation.setSafetyScore(95.0);
-        if (donation.getStatus() == null || donation.getStatus().trim().isEmpty()) {
-            donation.setStatus("CREATED");
+
+        // Strict safety check: block submission if evaluated as UNSAFE
+        if (donation.getSafetyStatus() != null && "UNSAFE".equalsIgnoreCase(donation.getSafetyStatus().trim())) {
+            throw new BadRequestException("Cannot create donation: Food safety evaluation marked as UNSAFE.");
         }
+
+        // Truthful assessment status: never invent fixed 92% or 95% scores
+        if (donation.getAssessmentStatus() == null || donation.getAssessmentStatus().trim().isEmpty()) {
+            if (donation.getSafetyStatus() != null && !donation.getSafetyStatus().trim().isEmpty()) {
+                donation.setAssessmentStatus("ASSESSED");
+            } else {
+                donation.setAssessmentStatus("NOT_ASSESSED");
+            }
+        }
+
+        // If no photo is provided, do not assign a stock photo; store null
+        if (donation.getImageUrl() != null && donation.getImageUrl().trim().isEmpty()) {
+            donation.setImageUrl(null);
+        }
+
+        donation.setStatus("CREATED");
 
         // Validate and normalize quantity and units
         normalizeQuantityAndUnit(donation);
 
-        return donationRepository.save(donation);
+        FoodDonation saved = donationRepository.save(donation);
+
+        // Nearest-NGO offer routing: route offer to nearest eligible verified NGO
+        if (ngoOfferService != null && saved.getLatitude() != null && saved.getLongitude() != null) {
+            try {
+                ngoOfferService.routeOfferToNearestNgo(saved);
+                saved = donationRepository.findById(saved.getId()).orElse(saved);
+            } catch (Exception e) {
+                log.warn("Could not route NGO offer immediately for donation {}: {}", saved.getId(), e.getMessage());
+            }
+        }
+
+        return saved;
     }
 
     public static void normalizeQuantityAndUnit(FoodDonation donation) {
@@ -295,10 +419,20 @@ public class DonationService {
         }
 
         String targetStatus = newStatus.toUpperCase();
-        FoodDonation donation = getDonationById(id);
+        FoodDonation donation = donationRepository.findById(id).orElseGet(() -> {
+            VolunteerAssignment va = assignmentRepository.findById(id).orElse(null);
+            if (va != null && va.getDonationId() != null) {
+                return donationRepository.findById(va.getDonationId()).orElse(null);
+            }
+            return null;
+        });
+        if (donation == null) {
+            throw new ResourceNotFoundException("Donation not found with id: " + id);
+        }
+        Long actualDonationId = donation.getId();
         String currentStatus = donation.getStatus() != null ? donation.getStatus().toUpperCase() : "CREATED";
 
-        if ("NGO_ACCEPTED".equals(targetStatus)) {
+        if ("NGO_ACCEPTED".equals(targetStatus) || "CLAIMED_BY_NGO".equals(targetStatus)) {
             return claimDonationByNgo(donation, userId, scheduledPickupTime, routingNotes != null ? routingNotes : remarks);
         }
 
@@ -320,7 +454,7 @@ public class DonationService {
 
         // Validate volunteer authorization for volunteer workflow steps
         if (userId != null && Set.of("EN_ROUTE_TO_DONOR", "AT_DONOR", "PICKED_UP", "IN_TRANSIT", "AT_NGO").contains(targetStatus)) {
-            List<VolunteerAssignment> assignments = assignmentRepository.findByDonationId(id);
+            List<VolunteerAssignment> assignments = assignmentRepository.findByDonationId(actualDonationId);
             boolean isAssignedVol = assignments.stream().anyMatch(a -> userId.equals(a.getVolunteerUserId()) || userId.equals(a.getVolunteerId()));
             if (!assignments.isEmpty() && !isAssignedVol) {
                 throw new org.springframework.security.access.AccessDeniedException("Forbidden: Authenticated user is not the assigned volunteer for this donation.");
@@ -341,27 +475,47 @@ public class DonationService {
         }
 
         donation.setStatus(targetStatus);
+        if ("EN_ROUTE_TO_DONOR".equals(targetStatus)) {
+            if (donation.getEnRouteAt() == null) donation.setEnRouteAt(LocalDateTime.now());
+        } else if ("AT_DONOR".equals(targetStatus)) {
+            if (donation.getAtDonorAt() == null) donation.setAtDonorAt(LocalDateTime.now());
+        } else if ("PICKED_UP".equals(targetStatus)) {
+            if (donation.getPickedUpAt() == null) donation.setPickedUpAt(LocalDateTime.now());
+        } else if ("IN_TRANSIT".equals(targetStatus)) {
+            if (donation.getInTransitAt() == null) donation.setInTransitAt(LocalDateTime.now());
+        } else if ("AT_NGO".equals(targetStatus)) {
+            if (donation.getAtNgoAt() == null) donation.setAtNgoAt(LocalDateTime.now());
+        } else if ("DELIVERED".equals(targetStatus)) {
+            if (donation.getDeliveredAt() == null) donation.setDeliveredAt(LocalDateTime.now());
+        } else if ("COMPLETED".equals(targetStatus)) {
+            if (donation.getDeliveredAt() == null) donation.setDeliveredAt(LocalDateTime.now());
+            if (donation.getCompletedAt() == null) donation.setCompletedAt(LocalDateTime.now());
+        }
         FoodDonation updated = donationRepository.save(donation);
 
-        if ("DELIVERED".equals(targetStatus)) {
-            triggerStatusNotifications(updated, "DELIVERED");
-            return updated;
-        }
-
-        if ("COMPLETED".equals(targetStatus)) {
-            List<VolunteerAssignment> assignments = assignmentRepository.findByDonationId(id);
+        if ("DELIVERED".equals(targetStatus) || "COMPLETED".equals(targetStatus)) {
+            List<VolunteerAssignment> assignments = assignmentRepository.findByDonationId(actualDonationId);
             for (VolunteerAssignment assignment : assignments) {
-                assignment.setStatus("COMPLETED");
+                assignment.setStatus(targetStatus);
+                if ("DELIVERED".equals(targetStatus) && assignment.getDeliveredAt() == null) {
+                    assignment.setDeliveredAt(LocalDateTime.now());
+                }
                 assignmentRepository.save(assignment);
-                if (assignment.getVolunteerId() != null) {
-                    volunteerRepository.findById(assignment.getVolunteerId()).ifPresent(v -> {
+                Long volId = assignment.getVolunteerId() != null ? assignment.getVolunteerId() : assignment.getVolunteerUserId();
+                if (volId != null) {
+                    volunteerRepository.findById(volId).ifPresent(v -> {
+                        v.setIsAvailable(true);
+                        volunteerRepository.save(v);
+                    });
+                    volunteerRepository.findByUserId(volId).ifPresent(v -> {
                         v.setIsAvailable(true);
                         volunteerRepository.save(v);
                     });
                 }
             }
 
-            triggerStatusNotifications(updated, "COMPLETED");
+            triggerStatusNotifications(updated, targetStatus);
+            recordOutcomeIfEligible(updated);
             return updated;
         }
 
@@ -375,7 +529,7 @@ public class DonationService {
         Long donorId = donation.getDonorId();
         Long claimedNgoId = donation.getClaimedNgoId();
 
-        if ("AT_DONOR".equals(targetStatus) || "EN_ROUTE_TO_DONOR".equals(targetStatus)) {
+        if ("AT_DONOR".equals(targetStatus)) {
             if (donorId != null) {
                 notificationService.sendNotification(
                         donorId,
@@ -383,6 +537,17 @@ public class DonationService {
                         "Volunteer Arrived 📍",
                         "Volunteer has arrived at your pickup location.",
                         "AT_DONOR",
+                        donation.getId()
+                );
+            }
+        } else if ("EN_ROUTE_TO_DONOR".equals(targetStatus)) {
+            if (donorId != null) {
+                notificationService.sendNotification(
+                        donorId,
+                        "DONOR",
+                        "Volunteer En Route 🛵",
+                        "Volunteer en route to donor location.",
+                        "EN_ROUTE_TO_DONOR",
                         donation.getId()
                 );
             }
@@ -470,26 +635,48 @@ public class DonationService {
         if (userIdOrNgoId == null) {
             throw new BadRequestException("Authentication required: NGO identity not present in token.");
         }
-        if (!"CREATED".equalsIgnoreCase(donation.getStatus())) {
+        String currentDonationStatus = donation.getStatus() != null ? donation.getStatus().toUpperCase() : "";
+        if (!"CREATED".equals(currentDonationStatus) && !"AVAILABLE".equals(currentDonationStatus) && !"NGO_OFFERED".equals(currentDonationStatus)) {
             throw new ConflictException("Donation is not available for claim. Current status: " + donation.getStatus());
         }
 
+        if (ngoOfferService != null && "NGO_OFFERED".equals(currentDonationStatus)) {
+            Optional<NgoOffer> activeOffer = ngoOfferService.getActiveOfferForNgo(donation.getId(), userIdOrNgoId);
+            if (activeOffer.isEmpty()) {
+                throw new org.springframework.security.access.AccessDeniedException(
+                        "Forbidden: No active dispatch offer exists for your NGO on donation #" + donation.getId()
+                );
+            }
+        }
+
         if (scheduledPickupTimeStr == null || scheduledPickupTimeStr.trim().isEmpty()) {
-            throw new BadRequestException("Scheduled pickup time is required to claim a donation.");
+            throw new BadRequestException("Scheduled pickup time is required for NGO claim.");
         }
 
         LocalDateTime scheduledPickupTime;
         try {
-            scheduledPickupTime = LocalDateTime.parse(scheduledPickupTimeStr);
+            if (scheduledPickupTimeStr.endsWith("Z") || scheduledPickupTimeStr.contains("+") ||
+                    (scheduledPickupTimeStr.length() > 19 && (scheduledPickupTimeStr.charAt(19) == '+' || scheduledPickupTimeStr.charAt(19) == '-'))) {
+                OffsetDateTime odt = OffsetDateTime.parse(scheduledPickupTimeStr);
+                scheduledPickupTime = odt.atZoneSameInstant(ZoneId.of("Asia/Kolkata")).toLocalDateTime();
+            } else {
+                scheduledPickupTime = LocalDateTime.parse(scheduledPickupTimeStr, DateTimeFormatter.ISO_DATE_TIME);
+            }
         } catch (Exception e1) {
             try {
-                scheduledPickupTime = LocalDateTime.parse(scheduledPickupTimeStr, DateTimeFormatter.ISO_DATE_TIME);
+                scheduledPickupTime = LocalDateTime.parse(scheduledPickupTimeStr);
             } catch (Exception e2) {
-                throw new BadRequestException("Invalid format for scheduledPickupTime. Expected ISO-8601 format (e.g. 2026-09-20T21:00:00).");
+                try {
+                    Instant instant = Instant.parse(scheduledPickupTimeStr);
+                    scheduledPickupTime = LocalDateTime.ofInstant(instant, ZoneId.of("Asia/Kolkata"));
+                } catch (Exception e3) {
+                    throw new BadRequestException("Invalid scheduled pickup time format. ISO-8601 required.");
+                }
             }
         }
 
-        if (!scheduledPickupTime.isAfter(LocalDateTime.now())) {
+        LocalDateTime nowKolkata = LocalDateTime.now(ZoneId.of("Asia/Kolkata"));
+        if (!scheduledPickupTime.isAfter(nowKolkata.minusSeconds(60))) {
             throw new BadRequestException("Scheduled pickup time must be in the future.");
         }
 
@@ -498,13 +685,18 @@ public class DonationService {
             LocalDateTime baseTime = donation.getCreatedAt() != null ? donation.getCreatedAt() : LocalDateTime.now();
             if (donation.getPreparedTime() != null && !donation.getPreparedTime().isBlank()) {
                 try {
-                    baseTime = LocalDateTime.parse(donation.getPreparedTime(), DateTimeFormatter.ISO_DATE_TIME);
+                    String pTime = donation.getPreparedTime().trim();
+                    if (pTime.endsWith("Z") || pTime.contains("+") || (pTime.length() > 19 && (pTime.charAt(19) == '+' || pTime.charAt(19) == '-'))) {
+                        baseTime = OffsetDateTime.parse(pTime).atZoneSameInstant(ZoneId.of("Asia/Kolkata")).toLocalDateTime();
+                    } else {
+                        baseTime = LocalDateTime.parse(pTime, DateTimeFormatter.ISO_DATE_TIME);
+                    }
                 } catch (Exception ignored) {
                 }
             }
             expiryDeadline = baseTime.plusHours(donation.getExpiryHours());
             if (scheduledPickupTime.isAfter(expiryDeadline)) {
-                throw new BadRequestException("Scheduled pickup time (" + scheduledPickupTime + ") exceeds the donation safety/expiry deadline (" + expiryDeadline + ").");
+                throw new BadRequestException("Scheduled pickup time cannot exceed donation expiry deadline (" + expiryDeadline + ").");
             }
         }
 
@@ -526,10 +718,25 @@ public class DonationService {
             // Profile fetch may fail if auth service unavailable or in unit test
         }
 
+        if (userProfile != null) {
+            String accStatus = userProfile.get("status") != null ? String.valueOf(userProfile.get("status"))
+                    : (userProfile.get("accountStatus") != null ? String.valueOf(userProfile.get("accountStatus")) : null);
+            if (accStatus != null && !"ACTIVE".equalsIgnoreCase(accStatus)) {
+                throw new org.springframework.security.access.AccessDeniedException(
+                        "Forbidden: NGO account is " + accStatus + ". Only ACTIVE accounts may claim donations."
+                );
+            }
+        }
+
         String verificationStatus = null;
-        if (userProfile != null && userProfile.get("ngoVerificationStatus") != null) {
-            verificationStatus = String.valueOf(userProfile.get("ngoVerificationStatus"));
-        } else if (ngo != null && ngo.getVerificationStatus() != null) {
+        if (userProfile != null) {
+            if (userProfile.get("ngoVerificationStatus") != null) {
+                verificationStatus = String.valueOf(userProfile.get("ngoVerificationStatus"));
+            } else if (userProfile.get("verificationStatus") != null) {
+                verificationStatus = String.valueOf(userProfile.get("verificationStatus"));
+            }
+        }
+        if (verificationStatus == null && ngo != null && ngo.getVerificationStatus() != null) {
             verificationStatus = ngo.getVerificationStatus();
         }
 
@@ -566,15 +773,20 @@ public class DonationService {
             throw new org.springframework.security.access.AccessDeniedException("Forbidden: Authenticated NGO profile not found for user ID: " + userIdOrNgoId);
         }
 
-        if (!"VERIFIED".equalsIgnoreCase(ngo.getVerificationStatus())) {
-            String currentStatus = ngo.getVerificationStatus() != null && !ngo.getVerificationStatus().isBlank() ? ngo.getVerificationStatus() : "PENDING";
+        if (!"VERIFIED".equalsIgnoreCase(ngo.getVerificationStatus()) && !"VERIFIED".equalsIgnoreCase(verificationStatus)) {
+            String currentStatus = verificationStatus != null ? verificationStatus : (ngo.getVerificationStatus() != null && !ngo.getVerificationStatus().isBlank() ? ngo.getVerificationStatus() : "PENDING");
             throw new org.springframework.security.access.AccessDeniedException(
                     "Forbidden: Only VERIFIED NGOs are authorized to claim donations. Your current verification status is " + currentStatus + "."
             );
         }
 
         LocalDateTime claimedAt = LocalDateTime.now();
-        Query query = new Query(Criteria.where("id").is(donation.getId()).and("status").is("CREATED"));
+        Criteria statusCriteria = new Criteria().orOperator(
+                Criteria.where("status").is("CREATED"),
+                Criteria.where("status").is("AVAILABLE"),
+                Criteria.where("status").is("NGO_OFFERED")
+        );
+        Query query = new Query(Criteria.where("id").is(donation.getId()).andOperator(statusCriteria));
         Update update = new Update()
                 .set("claimedNgoId", ngo.getId())
                 .set("claimedNgoName", ngo.getNgoName())
@@ -591,6 +803,10 @@ public class DonationService {
             throw new ConflictException("Donation has already been claimed or is no longer available.");
         }
 
+        if (ngoOfferService != null) {
+            ngoOfferService.acceptOffer(savedDonation.getId(), ngo.getId(), ngo.getUserId());
+        }
+
         // Notify DONOR that NGO accepted donation
         if (savedDonation.getDonorId() != null) {
             notificationService.sendNotification(
@@ -603,30 +819,59 @@ public class DonationService {
             );
         }
 
-        volunteerAssignmentService.triggerAutoAllocation(savedDonation, ngo);
+        Optional<VolunteerAssignment> autoAssignment = Optional.empty();
+        try {
+            autoAssignment = volunteerAssignmentService.triggerAutoAllocation(savedDonation, ngo);
+        } catch (Exception e) {
+            log.error("Technical error during volunteer auto-allocation for donation {}: {}", savedDonation.getId(), e.getMessage(), e);
+        }
+
+        if (autoAssignment.isPresent() && autoAssignment.get().getVolunteerId() != null) {
+            savedDonation.setStatus("VOLUNTEER_ASSIGNED");
+            if (savedDonation.getVolunteerAssignedAt() == null) {
+                savedDonation.setVolunteerAssignedAt(LocalDateTime.now());
+            }
+            FoodDonation saved = donationRepository.save(savedDonation);
+            if (saved != null) {
+                savedDonation = saved;
+            }
+        } else {
+            savedDonation.setStatus("VOLUNTEER_ASSIGNMENT_PENDING");
+            FoodDonation saved = donationRepository.save(savedDonation);
+            if (saved != null) {
+                savedDonation = saved;
+            }
+        }
 
         return donationRepository.findById(savedDonation.getId()).orElse(savedDonation);
     }
 
     public Map<String, Object> getDonationTracking(Long donationId, Long authUserId, boolean isAdmin) {
         FoodDonation donation = getDonationById(donationId);
-        if (!isAdmin && authUserId != null) {
+        if (!isAdmin) {
+            if (authUserId == null) {
+                throw new org.springframework.security.access.AccessDeniedException("Forbidden: Authenticated user ID could not be resolved.");
+            }
             boolean isOwner = authUserId.equals(donation.getDonorId());
-            boolean isClaimedNgo = false;
+            boolean isClaimedVerifiedNgo = false;
             if (donation.getClaimedNgoId() != null) {
                 Ngo ngo = ngoRepository.findById(donation.getClaimedNgoId()).orElse(null);
-                if (ngo != null && authUserId.equals(ngo.getUserId())) {
-                    isClaimedNgo = true;
-                }
-                if (authUserId.equals(donation.getClaimedNgoId())) {
-                    isClaimedNgo = true;
+                if (ngo != null && "VERIFIED".equalsIgnoreCase(ngo.getVerificationStatus())) {
+                    if (authUserId.equals(ngo.getUserId()) || authUserId.equals(ngo.getId()) || authUserId.equals(donation.getClaimedNgoId())) {
+                        isClaimedVerifiedNgo = true;
+                    }
                 }
             }
             List<VolunteerAssignment> assignments = assignmentRepository.findByDonationId(donationId);
-            boolean isAssignedVol = assignments.stream().anyMatch(a -> authUserId.equals(a.getVolunteerUserId()) || authUserId.equals(a.getVolunteerId()));
+            Set<String> activeAssignmentStatuses = Set.of(
+                    "PENDING", "OFFERED", "ACCEPTED", "IN_PROGRESS", "EN_ROUTE_TO_DONOR", "AT_DONOR", "PICKED_UP", "IN_TRANSIT", "AT_NGO", "DELIVERED", "COMPLETED"
+            );
+            boolean isAssignedVol = assignments.stream()
+                    .filter(a -> a != null && a.getStatus() != null && activeAssignmentStatuses.contains(a.getStatus().toUpperCase()))
+                    .anyMatch(a -> authUserId.equals(a.getVolunteerUserId()) || authUserId.equals(a.getVolunteerId()));
 
-            if (!isOwner && !isClaimedNgo && !isAssignedVol) {
-                throw new org.springframework.security.access.AccessDeniedException("Forbidden: Tracking is only visible to the donor, claimed NGO, assigned volunteer, or administrator.");
+            if (!isOwner && !isClaimedVerifiedNgo && !isAssignedVol) {
+                throw new org.springframework.security.access.AccessDeniedException("Forbidden: Tracking is only visible to the donor, claiming verified NGO, active assigned volunteer, or administrator.");
             }
         }
         return getDonationTracking(donationId);
@@ -638,7 +883,10 @@ public class DonationService {
         Ngo ngo = donation.getClaimedNgoId() != null ? ngoRepository.findById(donation.getClaimedNgoId()).orElse(null) : null;
 
         List<VolunteerAssignment> assignments = assignmentRepository.findByDonationId(donationId);
-        VolunteerAssignment assignment = assignments.isEmpty() ? null : assignments.get(0);
+        VolunteerAssignment assignment = assignments.stream()
+                .filter(a -> a != null && !"EXPIRED".equalsIgnoreCase(a.getStatus()) && !"REJECTED".equalsIgnoreCase(a.getStatus()) && !"CANCELLED".equalsIgnoreCase(a.getStatus()))
+                .reduce((first, second) -> second)
+                .orElse(null);
 
         Volunteer vol = null;
         if (assignment != null) {
@@ -663,15 +911,55 @@ public class DonationService {
         ngoInfo.put("longitude", ngo != null ? ngo.getLongitude() : null);
 
         Map<String, Object> volInfo = new HashMap<>();
+        Map<String, Object> latestLocation = null;
+
         if (vol != null || assignment != null) {
             volInfo.put("id", vol != null ? vol.getId() : (assignment != null ? assignment.getVolunteerId() : null));
             volInfo.put("name", vol != null ? vol.getFullName() : (assignment != null ? assignment.getVolunteerName() : "Volunteer Courier"));
-            volInfo.put("phone", vol != null ? vol.getPhone() : null);
+
+            boolean isAssignmentAccepted = assignment != null && (
+                    "ACCEPTED".equalsIgnoreCase(assignment.getStatus()) ||
+                    "IN_PROGRESS".equalsIgnoreCase(assignment.getStatus()) ||
+                    "PICKED_UP".equalsIgnoreCase(assignment.getStatus()) ||
+                    "DELIVERED".equalsIgnoreCase(assignment.getStatus()) ||
+                    "COMPLETED".equalsIgnoreCase(assignment.getStatus())
+            );
+            if (isAssignmentAccepted && vol != null && vol.getPhone() != null && !vol.getPhone().isBlank()) {
+                volInfo.put("phone", vol.getPhone());
+                volInfo.put("phoneAvailable", true);
+            } else {
+                volInfo.put("phone", null);
+                volInfo.put("phoneAvailable", false);
+            }
+
             volInfo.put("vehicleType", vol != null ? vol.getVehicleType() : null);
             volInfo.put("vehicleNumber", vol != null ? vol.getVehicleNumber() : null);
             volInfo.put("trustScore", vol != null && vol.getTrustScore() != null ? vol.getTrustScore() : null);
-            volInfo.put("latitude", tracking != null && tracking.getCurrentLatitude() != null ? tracking.getCurrentLatitude() : (vol != null ? vol.getLatitude() : null));
-            volInfo.put("longitude", tracking != null && tracking.getCurrentLongitude() != null ? tracking.getCurrentLongitude() : (vol != null ? vol.getLongitude() : null));
+
+            Double lat = tracking != null && tracking.getCurrentLatitude() != null ? tracking.getCurrentLatitude() : (vol != null ? vol.getLatitude() : null);
+            Double lng = tracking != null && tracking.getCurrentLongitude() != null ? tracking.getCurrentLongitude() : (vol != null ? vol.getLongitude() : null);
+            volInfo.put("latitude", lat);
+            volInfo.put("longitude", lng);
+
+            if (tracking != null && tracking.getCurrentLatitude() != null && tracking.getCurrentLongitude() != null) {
+                latestLocation = new HashMap<>();
+                latestLocation.put("latitude", tracking.getCurrentLatitude());
+                latestLocation.put("longitude", tracking.getCurrentLongitude());
+                LocalDateTime recAt = tracking.getUpdatedAt();
+                latestLocation.put("recordedAt", recAt != null ? recAt.toString() : null);
+                boolean isStale = recAt != null ? recAt.isBefore(LocalDateTime.now().minusMinutes(2)) : true;
+                latestLocation.put("stale", isStale);
+                latestLocation.put("isLive", !isStale);
+                latestLocation.put("label", isStale ? "Stale live telemetry" : "Live GPS telemetry");
+            } else if (vol != null && vol.getLatitude() != null && vol.getLongitude() != null) {
+                latestLocation = new HashMap<>();
+                latestLocation.put("latitude", vol.getLatitude());
+                latestLocation.put("longitude", vol.getLongitude());
+                latestLocation.put("recordedAt", null);
+                latestLocation.put("stale", true);
+                latestLocation.put("isLive", false);
+                latestLocation.put("label", "Last known profile location");
+            }
         }
 
         Map<String, Object> res = new HashMap<>();
@@ -679,50 +967,134 @@ public class DonationService {
         res.put("foodName", donation.getFoodName());
         res.put("quantityKg", donation.getQuantityKg());
         res.put("status", donation.getStatus());
+        res.put("donationStatus", donation.getStatus());
+        res.put("assignmentStatus", assignment != null ? assignment.getStatus() : null);
         res.put("pickupAddress", donation.getPickupAddress());
         res.put("donor", donorInfo);
         res.put("ngo", ngoInfo);
-        res.put("volunteer", volInfo);
+        res.put("volunteer", volInfo.isEmpty() ? null : volInfo);
+        res.put("latestLocation", latestLocation);
         res.put("distanceRemainingKm", tracking != null ? tracking.getDistanceRemainingKm() : null);
-        res.put("estimatedArrival", tracking != null && tracking.getEstimatedMinutesRemaining() != null ? tracking.getEstimatedMinutesRemaining() + " mins" : (assignment != null ? assignment.getEta() : "~10 mins"));
-        res.put("lastUpdated", tracking != null && tracking.getUpdatedAt() != null ? tracking.getUpdatedAt().toString() : (donation.getCreatedAt() != null ? donation.getCreatedAt().toString() : LocalDateTime.now().toString()));
-        res.put("history", buildStatusHistory(donation, assignment, tracking));
+        res.put("estimatedArrival", tracking != null && tracking.getEstimatedMinutesRemaining() != null ? tracking.getEstimatedMinutesRemaining() + " mins" : (assignment != null && assignment.getEta() != null ? assignment.getEta() : null));
+        res.put("lastUpdated", tracking != null && tracking.getUpdatedAt() != null ? tracking.getUpdatedAt().toString() : (donation.getUpdatedAt() != null ? donation.getUpdatedAt().toString() : (donation.getCreatedAt() != null ? donation.getCreatedAt().toString() : null)));
+
+        List<Map<String, Object>> timeline = buildStatusHistory(donation, assignment, tracking);
+        res.put("timeline", timeline);
+        res.put("history", timeline);
 
         return res;
     }
 
     private List<Map<String, Object>> buildStatusHistory(FoodDonation donation, VolunteerAssignment assignment, DeliveryTracking tracking) {
         List<Map<String, Object>> history = new ArrayList<>();
+        String currentStatus = donation.getStatus() != null ? donation.getStatus().toUpperCase() : "CREATED";
 
         Map<String, Object> h1 = new HashMap<>();
         h1.put("status", "CREATED");
         h1.put("label", "Donation Created");
-        h1.put("timestamp", donation.getCreatedAt() != null ? donation.getCreatedAt().toString() : LocalDateTime.now().toString());
+        h1.put("timestamp", donation.getCreatedAt() != null ? donation.getCreatedAt().toString() : null);
+        h1.put("completed", true);
         history.add(h1);
 
-        if (donation.getClaimedNgoId() != null || !"CREATED".equals(donation.getStatus())) {
+        if (donation.getClaimedAt() != null || donation.getClaimedNgoId() != null || (!"CREATED".equals(currentStatus) && !"AVAILABLE".equals(currentStatus))) {
             Map<String, Object> h2 = new HashMap<>();
             h2.put("status", "NGO_ACCEPTED");
             h2.put("label", "NGO Accepted");
-            h2.put("timestamp", donation.getCreatedAt() != null ? donation.getCreatedAt().plusMinutes(2).toString() : LocalDateTime.now().toString());
+            h2.put("timestamp", donation.getClaimedAt() != null ? donation.getClaimedAt().toString() : null);
+            h2.put("completed", true);
             history.add(h2);
         }
 
-        if (assignment != null || !"NGO_ACCEPTED".equals(donation.getStatus()) && !"CREATED".equals(donation.getStatus())) {
+        if (donation.getVolunteerAssignedAt() != null || assignment != null || (!"NGO_ACCEPTED".equals(currentStatus) && !"CLAIMED_BY_NGO".equals(currentStatus) && !"VOLUNTEER_ASSIGNMENT_PENDING".equals(currentStatus) && !"CREATED".equals(currentStatus) && !"AVAILABLE".equals(currentStatus))) {
             Map<String, Object> h3 = new HashMap<>();
             h3.put("status", "VOLUNTEER_ASSIGNED");
             h3.put("label", "Volunteer Assigned");
-            h3.put("timestamp", assignment != null && assignment.getAssignedAt() != null ? assignment.getAssignedAt().toString() : LocalDateTime.now().toString());
+            LocalDateTime assignedTime = donation.getVolunteerAssignedAt() != null ? donation.getVolunteerAssignedAt() : (assignment != null ? assignment.getAssignedAt() : null);
+            h3.put("timestamp", assignedTime != null ? assignedTime.toString() : null);
+            h3.put("completed", true);
             history.add(h3);
         }
 
-        Set<String> activeOrCompleted = Set.of("EN_ROUTE_TO_DONOR", "AT_DONOR", "PICKED_UP", "IN_TRANSIT", "AT_NGO", "DELIVERED", "COMPLETED");
-        if (activeOrCompleted.contains(donation.getStatus())) {
+        Set<String> acceptedOrBeyond = Set.of("VOLUNTEER_ACCEPTED", "EN_ROUTE_TO_DONOR", "AT_DONOR", "PICKED_UP", "IN_TRANSIT", "AT_NGO", "DELIVERED", "COMPLETED");
+        if (donation.getVolunteerAcceptedAt() != null || acceptedOrBeyond.contains(currentStatus) || (assignment != null && "ACCEPTED".equalsIgnoreCase(assignment.getStatus()))) {
             Map<String, Object> h4 = new HashMap<>();
             h4.put("status", "VOLUNTEER_ACCEPTED");
-            h4.put("label", "Volunteer Accepted");
-            h4.put("timestamp", tracking != null && tracking.getUpdatedAt() != null ? tracking.getUpdatedAt().toString() : LocalDateTime.now().toString());
+            h4.put("label", "Volunteer Accepted Dispatch");
+            LocalDateTime acceptedTime = donation.getVolunteerAcceptedAt() != null ? donation.getVolunteerAcceptedAt() : (assignment != null ? assignment.getAcceptedAt() : null);
+            h4.put("timestamp", acceptedTime != null ? acceptedTime.toString() : null);
+            h4.put("completed", true);
             history.add(h4);
+        }
+
+        Set<String> enRouteOrBeyond = Set.of("EN_ROUTE_TO_DONOR", "AT_DONOR", "PICKED_UP", "IN_TRANSIT", "AT_NGO", "DELIVERED", "COMPLETED");
+        if (donation.getEnRouteAt() != null || enRouteOrBeyond.contains(currentStatus)) {
+            Map<String, Object> h5 = new HashMap<>();
+            h5.put("status", "EN_ROUTE_TO_DONOR");
+            h5.put("label", "En Route to Donor");
+            h5.put("timestamp", donation.getEnRouteAt() != null ? donation.getEnRouteAt().toString() : null);
+            h5.put("completed", true);
+            history.add(h5);
+        }
+
+        Set<String> atDonorOrBeyond = Set.of("AT_DONOR", "PICKED_UP", "IN_TRANSIT", "AT_NGO", "DELIVERED", "COMPLETED");
+        if (donation.getAtDonorAt() != null || atDonorOrBeyond.contains(currentStatus)) {
+            Map<String, Object> h6 = new HashMap<>();
+            h6.put("status", "AT_DONOR");
+            h6.put("label", "Arrived at Donor Location");
+            h6.put("timestamp", donation.getAtDonorAt() != null ? donation.getAtDonorAt().toString() : null);
+            h6.put("completed", true);
+            history.add(h6);
+        }
+
+        Set<String> pickedUpOrBeyond = Set.of("PICKED_UP", "IN_TRANSIT", "AT_NGO", "DELIVERED", "COMPLETED");
+        if (donation.getPickedUpAt() != null || pickedUpOrBeyond.contains(currentStatus)) {
+            Map<String, Object> h7 = new HashMap<>();
+            h7.put("status", "PICKED_UP");
+            h7.put("label", "Food Inspected & Picked Up");
+            LocalDateTime pickedUpTime = donation.getPickedUpAt() != null ? donation.getPickedUpAt() : (assignment != null ? assignment.getPickupAt() : null);
+            h7.put("timestamp", pickedUpTime != null ? pickedUpTime.toString() : null);
+            h7.put("completed", true);
+            history.add(h7);
+        }
+
+        Set<String> inTransitOrBeyond = Set.of("IN_TRANSIT", "AT_NGO", "DELIVERED", "COMPLETED");
+        if (donation.getInTransitAt() != null || inTransitOrBeyond.contains(currentStatus)) {
+            Map<String, Object> h8 = new HashMap<>();
+            h8.put("status", "IN_TRANSIT");
+            h8.put("label", "In Transit to NGO");
+            h8.put("timestamp", donation.getInTransitAt() != null ? donation.getInTransitAt().toString() : null);
+            h8.put("completed", true);
+            history.add(h8);
+        }
+
+        Set<String> atNgoOrBeyond = Set.of("AT_NGO", "DELIVERED", "COMPLETED");
+        if (donation.getAtNgoAt() != null || atNgoOrBeyond.contains(currentStatus)) {
+            Map<String, Object> h9 = new HashMap<>();
+            h9.put("status", "AT_NGO");
+            h9.put("label", "Arrived at NGO Facility");
+            h9.put("timestamp", donation.getAtNgoAt() != null ? donation.getAtNgoAt().toString() : null);
+            h9.put("completed", true);
+            history.add(h9);
+        }
+
+        Set<String> deliveredOrBeyond = Set.of("DELIVERED", "COMPLETED");
+        if (donation.getDeliveredAt() != null || deliveredOrBeyond.contains(currentStatus)) {
+            Map<String, Object> h10 = new HashMap<>();
+            h10.put("status", "DELIVERED");
+            h10.put("label", "Delivered to NGO");
+            LocalDateTime deliveredTime = donation.getDeliveredAt() != null ? donation.getDeliveredAt() : (assignment != null ? assignment.getDeliveredAt() : null);
+            h10.put("timestamp", deliveredTime != null ? deliveredTime.toString() : null);
+            h10.put("completed", true);
+            history.add(h10);
+        }
+
+        if (donation.getCompletedAt() != null || "COMPLETED".equals(currentStatus)) {
+            Map<String, Object> h11 = new HashMap<>();
+            h11.put("status", "COMPLETED");
+            h11.put("label", "Donation Handover Completed");
+            h11.put("timestamp", donation.getCompletedAt() != null ? donation.getCompletedAt().toString() : null);
+            h11.put("completed", true);
+            history.add(h11);
         }
 
         return history;
@@ -755,4 +1127,91 @@ public class DonationService {
             flagActiveDeliveriesForNgo(ngoId, reason);
         }
     }
+
+    private void recordOutcomeIfEligible(FoodDonation donation) {
+        if (donation == null || Boolean.TRUE.equals(donation.getOutcomeRecorded())) {
+            return;
+        }
+        if (aiServiceClient == null) {
+            return;
+        }
+
+        try {
+            double prepQty = donation.getQuantityKg() != null ? donation.getQuantityKg() : 20.0;
+            int guests = donation.getNumberOfMeals() != null ? donation.getNumberOfMeals() : (int) Math.round(prepQty * 2.5);
+            double actualLeftover = donation.getActualLeftoverKg() != null ? donation.getActualLeftoverKg() : prepQty;
+
+            Map<String, Object> payload = new HashMap<>();
+            payload.put("outcomeReference", String.valueOf(donation.getId()));
+            payload.put("donationId", donation.getId());
+            payload.put("preparedQuantityKg", prepQty);
+            payload.put("expectedAttendees", guests);
+            payload.put("eventType", donation.getFoodType() != null ? donation.getFoodType() : "OTHER");
+            payload.put("mealType", donation.getMealType() != null ? donation.getMealType() : "LUNCH");
+            payload.put("foodCategory", donation.getCategory() != null ? donation.getCategory() : "COOKED_FOOD");
+            payload.put("dayOfWeek", donation.getCreatedAt() != null ? donation.getCreatedAt().getDayOfWeek().name() : LocalDateTime.now().getDayOfWeek().name());
+            payload.put("actualLeftoverKg", actualLeftover);
+            payload.put("completionTimestamp", LocalDateTime.now().toString());
+
+            Map<String, Object> res = aiServiceClient.recordOutcome(payload);
+            if (res != null && Boolean.TRUE.equals(res.get("recorded"))) {
+                donation.setOutcomeRecorded(true);
+                donationRepository.save(donation);
+                log.info("Successfully recorded completed donation outcome to AI Service for donation #{}", donation.getId());
+            }
+        } catch (Exception e) {
+            log.warn("Failed to record completed donation outcome for donation #{}: {}", donation.getId(), e.getMessage());
+        }
+    }
+
+    public com.foodbridge.core.entity.NgoOffer rejectNgoOffer(Long donationId, Long ngoUserId) {
+        if (ngoOfferService == null) {
+            throw new BadRequestException("NGO offer routing service is not available.");
+        }
+        return ngoOfferService.rejectOffer(donationId, ngoUserId);
+    }
+
+    public List<com.foodbridge.core.dto.VolunteerDTOs.AvailableVolunteerDTO> getAvailableVolunteers(Long donationId, Long authUserId, boolean isAdmin) {
+        FoodDonation donation = getDonationById(donationId);
+        if (!isAdmin && authUserId != null) {
+            if (donation.getClaimedNgoId() != null) {
+                boolean matchesNgo = authUserId.equals(donation.getClaimedNgoId());
+                if (!matchesNgo) {
+                    Ngo ngo = ngoRepository.findById(donation.getClaimedNgoId()).orElse(null);
+                    if (ngo != null && authUserId.equals(ngo.getUserId())) {
+                        matchesNgo = true;
+                    }
+                }
+                if (!matchesNgo) {
+                    throw new org.springframework.security.access.AccessDeniedException("Forbidden: Only the claimed NGO can view available volunteers for this donation.");
+                }
+            }
+        }
+        return volunteerAssignmentService.getAvailableVolunteersForDonation(donation);
+    }
+
+    public FoodDonation assignVolunteer(Long donationId, Long volunteerId, Long authUserId, boolean isAdmin) {
+        FoodDonation donation = getDonationById(donationId);
+        Ngo ngo = null;
+        if (donation.getClaimedNgoId() != null) {
+            ngo = ngoRepository.findById(donation.getClaimedNgoId()).orElse(null);
+            if (ngo == null) {
+                ngo = ngoRepository.findByUserId(donation.getClaimedNgoId()).orElse(null);
+            }
+        }
+        if (!isAdmin && authUserId != null) {
+            boolean matchesNgo = (donation.getClaimedNgoId() != null && authUserId.equals(donation.getClaimedNgoId())) ||
+                    (ngo != null && authUserId.equals(ngo.getUserId()));
+            if (!matchesNgo) {
+                throw new org.springframework.security.access.AccessDeniedException("Forbidden: Only the claimed NGO can assign a volunteer for this donation.");
+            }
+        }
+        if (ngo == null) {
+            throw new BadRequestException("Donation has not been claimed by a valid NGO.");
+        }
+
+        volunteerAssignmentService.assignVolunteerManually(donation, volunteerId, ngo);
+        return donationRepository.findById(donation.getId()).orElse(donation);
+    }
 }
+

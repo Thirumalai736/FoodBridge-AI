@@ -115,13 +115,21 @@ public class AuthServiceClient {
                 org.springframework.http.ResponseEntity<Map> resp = restTemplate.exchange(url, HttpMethod.POST, entity, Map.class);
                 Map<?, ?> respBody = resp.getBody();
                 if (respBody == null) {
+                    logger.error("Introspection response body is null for userId {}", userId);
                     return TokenIntrospectionResult.serviceUnavailable("Empty introspection response");
                 }
                 TokenIntrospectionResult result = new TokenIntrospectionResult();
                 result.setValid(Boolean.TRUE.equals(respBody.get("valid")));
                 result.setActive(Boolean.TRUE.equals(respBody.get("active")));
-                result.setStatus((String) respBody.get("status"));
-                result.setAccountStatus((String) respBody.get("accountStatus"));
+
+                String rawStatus = (String) respBody.get("status");
+                String rawAccStatus = (String) respBody.get("accountStatus");
+                String resolvedStatus = rawAccStatus != null && !rawAccStatus.isBlank()
+                        ? rawAccStatus.trim().toUpperCase()
+                        : (rawStatus != null && !rawStatus.isBlank() ? rawStatus.trim().toUpperCase() : null);
+
+                result.setStatus(resolvedStatus);
+                result.setAccountStatus(resolvedStatus);
                 result.setNgoVerificationStatus((String) respBody.get("ngoVerificationStatus"));
                 result.setRole((String) respBody.get("role"));
                 result.setTokenVersionValid(Boolean.TRUE.equals(respBody.get("tokenVersionValid")));
@@ -132,16 +140,19 @@ public class AuthServiceClient {
                 result.setEmail((String) respBody.get("email"));
                 return result;
             } catch (HttpClientErrorException.NotFound e) {
+                logger.info("User {} not found during token introspection", userId);
                 return TokenIntrospectionResult.notFound();
+            } catch (HttpClientErrorException.Forbidden e) {
+                logger.error("Internal service authentication failed (403 Forbidden) during introspection for userId {}: {}", userId, e.getMessage());
+                return TokenIntrospectionResult.internalAuthFailure("Internal service authentication failed: 403 Forbidden");
+            } catch (HttpClientErrorException.Unauthorized e) {
+                logger.error("Unauthorized call during introspection for userId {}: {}", userId, e.getMessage());
+                return TokenIntrospectionResult.internalAuthFailure("Internal service call unauthorized: 401 Unauthorized");
             } catch (HttpClientErrorException e) {
-                TokenIntrospectionResult r = new TokenIntrospectionResult();
-                r.setValid(false);
-                r.setActive(false);
-                r.setStatus("REJECTED");
-                r.setError("Client error: " + e.getStatusCode());
-                return r;
+                logger.error("Client error {} during introspection for userId {}: {}", e.getStatusCode(), userId, e.getMessage());
+                return TokenIntrospectionResult.clientError(e.getStatusCode().value(), "Client error: " + e.getStatusCode());
             } catch (ResourceAccessException | HttpServerErrorException e) {
-                logger.warn("Introspection attempt {} failed: {}", attempt, e.getMessage());
+                logger.warn("Introspection attempt {} failed for userId {}: {}", attempt, userId, e.getMessage());
                 if (attempt == maxAttempts) {
                     logger.error("All {} introspection attempts failed for userId {}", maxAttempts, userId);
                     return TokenIntrospectionResult.serviceUnavailable("Auth service unavailable for introspection");
@@ -191,13 +202,21 @@ public class AuthServiceClient {
 
     @SuppressWarnings("unchecked")
     public java.util.List<Map<String, Object>> getUsersByRole(String role) {
-        String internalUrl = authServiceUrl + "/api/internal/auth/users/role/" + role;
+        String internalUrl = authServiceUrl + "/api/internal/users/by-role/" + role;
         HttpHeaders internalHeaders = new HttpHeaders();
         if (internalSecret != null && !internalSecret.isBlank()) {
             internalHeaders.set("X-Internal-Service-Key", internalSecret);
         }
         try {
             java.util.List<Map<String, Object>> list = restTemplate.exchange(internalUrl, HttpMethod.GET, new HttpEntity<>(internalHeaders), java.util.List.class).getBody();
+            if (list != null) return list;
+        } catch (Exception e) {
+            logger.debug("Internal by-role lookup failed, trying legacy internal path: {}", e.getMessage());
+        }
+
+        try {
+            String legacyInternalUrl = authServiceUrl + "/api/internal/auth/users/role/" + role;
+            java.util.List<Map<String, Object>> list = restTemplate.exchange(legacyInternalUrl, HttpMethod.GET, new HttpEntity<>(internalHeaders), java.util.List.class).getBody();
             if (list != null) return list;
         } catch (Exception e) {
             logger.debug("Internal role lookup failed, falling back: {}", e.getMessage());
@@ -266,6 +285,28 @@ public class AuthServiceClient {
         } catch (Exception e) {
             logger.error("Unexpected error contacting Auth service for NGO approval", e);
             throw new ServiceUnavailableException("Auth Service communication failure: " + e.getMessage(), e);
+        }
+    }
+
+    public boolean updateVolunteerAvailability(Long userId, Boolean isAvailable) {
+        if (userId == null) return false;
+        String internalUrl = authServiceUrl + "/api/internal/users/" + userId + "/availability";
+        HttpHeaders internalHeaders = new HttpHeaders();
+        internalHeaders.set("Content-Type", "application/json");
+        if (internalSecret != null && !internalSecret.isBlank()) {
+            internalHeaders.set("X-Internal-Service-Key", internalSecret);
+        }
+        try {
+            restTemplate.exchange(
+                    internalUrl,
+                    HttpMethod.PUT,
+                    new HttpEntity<>(Map.of("isAvailable", Boolean.TRUE.equals(isAvailable)), internalHeaders),
+                    Map.class
+            );
+            return true;
+        } catch (Exception e) {
+            logger.debug("Failed to sync volunteer availability to Auth service for user {}: {}", userId, e.getMessage());
+            return false;
         }
     }
 }

@@ -55,7 +55,7 @@ public class PredictionController {
         if (!isAdmin) {
             return ResponseEntity.status(403).body(Map.of("message", "Forbidden: Only administrators can trigger model retraining."));
         }
-        predictionService.trainModel();
-        return ResponseEntity.ok(Map.of("message", "Model retrained successfully", "metrics", predictionService.getMetrics()));
+        Map<String, Object> result = predictionService.retrainModel();
+        return ResponseEntity.ok(result);
     }
 }

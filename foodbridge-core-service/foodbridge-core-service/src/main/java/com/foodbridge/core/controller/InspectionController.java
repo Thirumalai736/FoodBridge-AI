@@ -135,11 +135,16 @@ public class InspectionController {
                 .orElseThrow(() -> new ResourceNotFoundException("Donation not found: " + donationId));
 
         boolean isAdmin = hasRole(authentication, "ADMIN");
+        List<VolunteerAssignment> assignments = assignmentRepository.findByDonationId(donationId);
         if (!isAdmin) {
-            List<VolunteerAssignment> assignments = assignmentRepository.findByDonationId(donationId);
-            boolean isAssigned = assignments.stream().anyMatch(a -> userId.equals(a.getVolunteerUserId()) || userId.equals(a.getVolunteerId()));
+            boolean isAssigned = assignments.stream().anyMatch(a -> {
+                boolean matchesUser = userId.equals(a.getVolunteerUserId()) || userId.equals(a.getVolunteerId());
+                if (!matchesUser) return false;
+                String st = a.getStatus();
+                return st == null || (!"REJECTED".equalsIgnoreCase(st) && !"EXPIRED".equalsIgnoreCase(st) && !"CANCELLED".equalsIgnoreCase(st));
+            });
             if (!isAssigned) {
-                return ResponseEntity.status(403).body(Map.of("message", "Forbidden: Authenticated volunteer is not assigned to this donation"));
+                return ResponseEntity.status(403).body(Map.of("message", "Forbidden: Authenticated volunteer is not actively assigned to this donation"));
             }
         }
 
@@ -204,6 +209,14 @@ public class InspectionController {
         if (FoodSafetyEngine.STATUS_UNSAFE.equals(verificationStatus)) {
             donation.setStatus("REJECTED_FOOD_SAFETY");
             donationRepository.save(donation);
+
+            // Cancel active assignments for this donation
+            assignments.stream()
+                    .filter(a -> "ACCEPTED".equalsIgnoreCase(a.getStatus()) || "PENDING".equalsIgnoreCase(a.getStatus()))
+                    .forEach(a -> {
+                        a.setStatus("CANCELLED");
+                        assignmentRepository.save(a);
+                    });
 
             // Free volunteer from assignment so they can accept safe runs
             if (volunteer != null) {

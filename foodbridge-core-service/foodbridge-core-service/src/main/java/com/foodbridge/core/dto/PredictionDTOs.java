@@ -45,6 +45,10 @@ public class PredictionDTOs {
         private Double confidenceScore; // 0 - 100
         private String recommendation;
         private String modelVersion;
+        private String modelStatus;
+        private String modelSource;
+        private Boolean fallbackUsed;
+        private Boolean confidenceAvailable;
         private ModelMetricsDTO modelMetrics;
         private LocalDateTime predictedAt;
 
@@ -58,6 +62,18 @@ public class PredictionDTOs {
 
         public Double getConfidenceScore() { return confidenceScore; }
         public void setConfidenceScore(Double confidenceScore) { this.confidenceScore = confidenceScore; }
+
+        public Boolean getConfidenceAvailable() { return confidenceAvailable; }
+        public void setConfidenceAvailable(Boolean confidenceAvailable) { this.confidenceAvailable = confidenceAvailable; }
+
+        public String getModelStatus() { return modelStatus; }
+        public void setModelStatus(String modelStatus) { this.modelStatus = modelStatus; }
+
+        public String getModelSource() { return modelSource; }
+        public void setModelSource(String modelSource) { this.modelSource = modelSource; }
+
+        public Boolean getFallbackUsed() { return fallbackUsed; }
+        public void setFallbackUsed(Boolean fallbackUsed) { this.fallbackUsed = fallbackUsed; }
 
         public String getRecommendation() { return recommendation; }
         public void setRecommendation(String recommendation) { this.recommendation = recommendation; }

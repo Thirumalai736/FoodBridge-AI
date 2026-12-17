@@ -5,6 +5,7 @@ import com.foodbridge.core.controller.DonationController;
 import com.foodbridge.core.dto.FoodDonationResponseDTO;
 import com.foodbridge.core.entity.FoodDonation;
 import com.foodbridge.core.entity.Ngo;
+import com.foodbridge.core.entity.Volunteer;
 import com.foodbridge.core.entity.VolunteerAssignment;
 import com.foodbridge.core.exception.BadRequestException;
 import com.foodbridge.core.exception.ConflictException;
@@ -245,7 +246,7 @@ class LocationPrivacyAndSchedulingTest {
         donation.setExpiryHours(4);
         donation.setCreatedAt(LocalDateTime.now().minusHours(1));
 
-        Ngo ngo = Ngo.builder().id(200L).userId(200L).ngoName("Relief NGO").build();
+        Ngo ngo = Ngo.builder().id(200L).userId(200L).ngoName("Relief NGO").verificationStatus("VERIFIED").build();
         when(ngoRepository.findByUserId(200L)).thenReturn(Optional.of(ngo));
 
         // Missing scheduled time
@@ -286,7 +287,7 @@ class LocationPrivacyAndSchedulingTest {
     }
 
     @Test
-    @DisplayName("Successful claim sets scheduled pickup window and routing notes")
+    @DisplayName("Successful claim sets scheduled pickup window, routing notes, and pending assignment when no volunteer available")
     void testSuccessfulClaimPersistence() {
         FoodDonation donation = createSampleDonation(101L, 50L, "CREATED");
         donation.setExpiryHours(8);
@@ -305,16 +306,100 @@ class LocationPrivacyAndSchedulingTest {
 
         when(mongoTemplate.findAndModify(any(Query.class), any(Update.class), any(FindAndModifyOptions.class), eq(FoodDonation.class)))
                 .thenReturn(updatedFromDb);
-        when(donationRepository.findById(101L)).thenReturn(Optional.of(updatedFromDb));
+        when(donationRepository.save(any(FoodDonation.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(donationRepository.findById(101L)).thenAnswer(invocation -> Optional.of(updatedFromDb));
 
         FoodDonation result = donationService.claimDonationByNgo(donation, 200L, scheduledTime.toString(), "Rear gate loading dock");
 
         assertNotNull(result);
-        assertEquals("NGO_ACCEPTED", result.getStatus());
+        assertEquals("VOLUNTEER_ASSIGNMENT_PENDING", result.getStatus());
         assertEquals(scheduledTime, result.getScheduledPickupTime());
         assertEquals(scheduledTime.minusMinutes(30), result.getPickupWindowStart());
         assertEquals(scheduledTime.plusMinutes(60), result.getPickupWindowEnd());
         assertEquals("Rear gate loading dock", result.getRoutingNotes());
+    }
+
+    @Test
+    @DisplayName("Successful claim sets VOLUNTEER_ASSIGNED status when volunteer is auto-allocated")
+    void testSuccessfulClaimWithVolunteerAssigned() {
+        FoodDonation donation = createSampleDonation(101L, 50L, "CREATED");
+        donation.setExpiryHours(8);
+
+        Ngo ngo = Ngo.builder().id(200L).userId(200L).ngoName("Relief NGO").verificationStatus("VERIFIED").build();
+        when(ngoRepository.findByUserId(200L)).thenReturn(Optional.of(ngo));
+
+        LocalDateTime scheduledTime = LocalDateTime.now().plusHours(2);
+        FoodDonation updatedFromDb = createSampleDonation(101L, 50L, "NGO_ACCEPTED");
+        updatedFromDb.setClaimedNgoId(200L);
+        updatedFromDb.setClaimedNgoName("Relief NGO");
+
+        when(mongoTemplate.findAndModify(any(Query.class), any(Update.class), any(FindAndModifyOptions.class), eq(FoodDonation.class)))
+                .thenReturn(updatedFromDb);
+        when(donationRepository.save(any(FoodDonation.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(donationRepository.findById(101L)).thenAnswer(invocation -> Optional.of(updatedFromDb));
+
+        VolunteerAssignment assignment = VolunteerAssignment.builder()
+                .id(999L)
+                .donationId(101L)
+                .volunteerId(55L)
+                .volunteerName("Speedy Courier")
+                .status("PENDING")
+                .build();
+        when(volunteerAssignmentService.triggerAutoAllocation(any(FoodDonation.class), eq(ngo)))
+                .thenReturn(Optional.of(assignment));
+
+        FoodDonation result = donationService.claimDonationByNgo(donation, 200L, scheduledTime.toString(), "Front desk dock");
+
+        assertNotNull(result);
+        assertEquals("VOLUNTEER_ASSIGNED", result.getStatus());
+        assertNotNull(result.getVolunteerAssignedAt());
+    }
+
+    @Test
+    @DisplayName("Tracking authorization with unresolved user ID throws AccessDeniedException")
+    void testTrackingAuthorizationWithUnresolvedUserIdCannotAccessTracking() {
+        FoodDonation donation = createSampleDonation(101L, 50L, "NGO_ACCEPTED");
+        when(donationRepository.findById(101L)).thenReturn(Optional.of(donation));
+
+        assertThrows(org.springframework.security.access.AccessDeniedException.class, () ->
+                donationService.getDonationTracking(101L, null, false)
+        );
+    }
+
+    @Test
+    @DisplayName("Volunteer contact info is hidden before assignment is ACCEPTED")
+    @SuppressWarnings("unchecked")
+    void testVolunteerPhonePrivacyBeforeAcceptance() {
+        FoodDonation donation = createSampleDonation(101L, 50L, "VOLUNTEER_ASSIGNED");
+        when(donationRepository.findById(101L)).thenReturn(Optional.of(donation));
+
+        Volunteer vol = Volunteer.builder()
+                .id(300L)
+                .userId(300L)
+                .fullName("Alex Courier")
+                .phone("9876543210")
+                .build();
+        when(volunteerRepository.findByUserId(300L)).thenReturn(Optional.of(vol));
+
+        VolunteerAssignment assignment = VolunteerAssignment.builder()
+                .id(88L)
+                .donationId(101L)
+                .volunteerUserId(300L)
+                .status("PENDING")
+                .build();
+        when(assignmentRepository.findByDonationId(101L)).thenReturn(List.of(assignment));
+
+        Map<String, Object> tracking = donationService.getDonationTracking(101L, 50L, false);
+        Map<String, Object> volunteerInfo = (Map<String, Object>) tracking.get("volunteer");
+        assertNotNull(volunteerInfo);
+        assertNull(volunteerInfo.get("phone"));
+        assertEquals(false, volunteerInfo.get("phoneAvailable"));
+
+        assignment.setStatus("ACCEPTED");
+        Map<String, Object> acceptedTracking = donationService.getDonationTracking(101L, 50L, false);
+        Map<String, Object> acceptedVolInfo = (Map<String, Object>) acceptedTracking.get("volunteer");
+        assertEquals("9876543210", acceptedVolInfo.get("phone"));
+        assertEquals(true, acceptedVolInfo.get("phoneAvailable"));
     }
 
     @Test

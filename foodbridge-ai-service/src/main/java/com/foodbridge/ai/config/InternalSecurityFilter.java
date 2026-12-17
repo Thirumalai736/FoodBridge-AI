@@ -27,7 +27,10 @@ public class InternalSecurityFilter extends OncePerRequestFilter {
     private final String internalSecret;
 
     public InternalSecurityFilter(
-            @Value("${app.internal.secret:${foodbridge.internal.secret:foodbridge-local-internal-service-secret-2026}}") String internalSecret) {
+            @Value("${app.internal.secret:${foodbridge.internal.secret:}}") String internalSecret) {
+        if (internalSecret == null || internalSecret.trim().isEmpty() || internalSecret.getBytes(StandardCharsets.UTF_8).length < 32) {
+            throw new IllegalStateException("FATAL: INTERNAL_SERVICE_SECRET configuration is missing or shorter than 32 bytes (256 bits)!");
+        }
         this.internalSecret = internalSecret;
     }
 

@@ -197,6 +197,12 @@ export default defineConfig(() => {
       },
     },
 
+    test: {
+      globals: true,
+      environment: "jsdom",
+      fileParallelism: false
+    },
+
     preview: {
       port: 3000,
       host: "0.0.0.0",

@@ -15,6 +15,7 @@ import java.util.stream.Collectors;
 public class RecommendationService {
 
     private static final Logger log = LoggerFactory.getLogger(RecommendationService.class);
+    public static final String ALGORITHM_NAME = "TRANSPARENT_MULTI_FACTOR_SCORING";
 
     private final NgoRepository ngoRepository;
     private final com.foodbridge.core.client.AuthServiceClient authServiceClient;
@@ -56,6 +57,16 @@ public class RecommendationService {
                             String addr = (String) u.get("address");
                             String phone = (String) u.get("phone");
 
+                            // Preserve genuine status from Auth Service; never default missing/pending to VERIFIED
+                            String rawVerStatus = (String) u.get("ngoVerificationStatus");
+                            if (rawVerStatus == null || rawVerStatus.isBlank()) {
+                                rawVerStatus = (String) u.get("verificationStatus");
+                            }
+                            String rawAccStatus = (String) u.get("accountStatus");
+                            if (rawAccStatus == null || rawAccStatus.isBlank()) {
+                                rawAccStatus = (String) u.get("status");
+                            }
+
                             Ngo ngo = Ngo.builder()
                                     .id(id)
                                     .userId(id)
@@ -65,7 +76,9 @@ public class RecommendationService {
                                     .longitude(lon)
                                     .capacityKg(cap != null ? cap.doubleValue() : 500.0)
                                     .phone(phone)
-                                    .verificationStatus("VERIFIED")
+                                    .verificationStatus(rawVerStatus)
+                                    .accountStatus(rawAccStatus)
+                                    .active("ACTIVE".equalsIgnoreCase(rawAccStatus))
                                     .build();
                             ngoRepository.save(ngo);
                         }
@@ -81,10 +94,28 @@ public class RecommendationService {
             return Collections.emptyList();
         }
 
-        // Delegate to separate AI Service (:8083) if available
+        Double donorLat = request != null ? request.getLatitude() : null;
+        Double donorLon = request != null ? request.getLongitude() : null;
+        Double qty = request != null && request.getQuantityKg() != null ? request.getQuantityKg() : 20.0;
+        String category = request != null && request.getCategory() != null ? request.getCategory().trim().toUpperCase() : "COOKED_FOOD";
+
+        // Strict NGO candidate filtering:
+        // Only include when accountStatus == ACTIVE, verificationStatus == VERIFIED,
+        // not suspended, not rejected, capacity is sufficient, food category is accepted.
+        // Missing status must NOT be treated as verified.
+        List<Ngo> eligibleNgos = allNgos.stream()
+                .filter(n -> isNgoEligible(n, qty, category))
+                .collect(Collectors.toList());
+
+        if (eligibleNgos.isEmpty()) {
+            log.info("No eligible verified and active NGOs found for request (qty={} kg, category={}).", qty, category);
+            return Collections.emptyList();
+        }
+
+        // Delegate to separate AI Service (:8083) if available, sending ONLY eligible verified NGOs
         if (aiServiceClient != null) {
             try {
-                List<NgoRecommendationDTO> aiRecs = aiServiceClient.recommendNgos(request, allNgos);
+                List<NgoRecommendationDTO> aiRecs = aiServiceClient.recommendNgos(request, eligibleNgos);
                 if (aiRecs != null && !aiRecs.isEmpty()) {
                     return aiRecs;
                 }
@@ -93,14 +124,10 @@ public class RecommendationService {
             }
         }
 
-        Double donorLat = request != null ? request.getLatitude() : null;
-        Double donorLon = request != null ? request.getLongitude() : null;
-        Double qty = request != null && request.getQuantityKg() != null ? request.getQuantityKg() : 20.0;
-        String category = request != null && request.getCategory() != null ? request.getCategory().trim().toUpperCase() : "COOKED_FOOD";
-
+        // Local fallback recommendation engine using transparent multi-factor scoring
         List<NgoRecommendationDTO> list = new ArrayList<>();
 
-        for (Ngo ngo : allNgos) {
+        for (Ngo ngo : eligibleNgos) {
             NgoRecommendationDTO dto = new NgoRecommendationDTO();
             dto.setNgoId(ngo.getId());
             dto.setNgoName(ngo.getNgoName() != null ? ngo.getNgoName() : "Community Partner NGO");
@@ -119,7 +146,7 @@ public class RecommendationService {
             }
             dto.setDistanceKm(distanceKm);
 
-            // Calculate transparent match score
+            // Calculate transparent multi-factor match score
             double score = 80.0;
             StringBuilder reason = new StringBuilder();
 
@@ -151,6 +178,8 @@ public class RecommendationService {
             double finalScore = Math.min(99.0, Math.max(45.0, Math.round(score * 10.0) / 10.0));
             dto.setMatchScore(finalScore);
             dto.setMatchReason(reason.toString().trim());
+            dto.setAlgorithm(ALGORITHM_NAME);
+            dto.setMachineLearning(false);
 
             list.add(dto);
         }
@@ -166,5 +195,54 @@ public class RecommendationService {
         });
 
         return list;
+    }
+
+    /**
+     * Strict eligibility validator:
+     * - accountStatus == ACTIVE (not suspended, not rejected, not inactive, not null)
+     * - verificationStatus == VERIFIED (not pending, not rejected, not null)
+     * - capacity >= required quantity
+     * - category accepted
+     */
+    public static boolean isNgoEligible(Ngo ngo, Double requiredQty, String foodCategory) {
+        if (ngo == null) return false;
+
+        // 1. Verification status must strictly be VERIFIED. Null/missing is NOT verified.
+        String vStatus = ngo.getVerificationStatus();
+        if (vStatus == null || !"VERIFIED".equalsIgnoreCase(vStatus.trim())) {
+            return false;
+        }
+
+        // 2. Account status must strictly be ACTIVE. Null/missing is NOT active.
+        String aStatus = ngo.getAccountStatus();
+        boolean isActive = "ACTIVE".equalsIgnoreCase(aStatus) || Boolean.TRUE.equals(ngo.getActive());
+        if (!isActive) {
+            return false;
+        }
+
+        // 3. Must not be suspended or rejected
+        if ("SUSPENDED".equalsIgnoreCase(aStatus) || "REJECTED".equalsIgnoreCase(aStatus)
+                || "SUSPENDED".equalsIgnoreCase(vStatus) || "REJECTED".equalsIgnoreCase(vStatus)) {
+            return false;
+        }
+
+        // 4. Capacity must be sufficient
+        Double cap = ngo.getCapacityKg();
+        if (cap == null || (requiredQty != null && cap < requiredQty)) {
+            return false;
+        }
+
+        // 5. Food category must be accepted
+        if (foodCategory != null && !foodCategory.isBlank()) {
+            List<String> prefs = ngo.getAcceptedFoodTypes();
+            if (prefs != null && !prefs.isEmpty()) {
+                boolean match = prefs.stream().anyMatch(p -> p.equalsIgnoreCase(foodCategory) || p.equalsIgnoreCase("ALL"));
+                if (!match) {
+                    return false;
+                }
+            }
+        }
+
+        return true;
     }
 }

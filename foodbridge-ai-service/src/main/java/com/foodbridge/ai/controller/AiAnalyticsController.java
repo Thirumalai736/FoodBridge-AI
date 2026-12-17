@@ -33,7 +33,7 @@ public class AiAnalyticsController {
         dto.setMaeKg(metrics.getMaeKg());
         dto.setRmseKg(metrics.getRmseKg());
         dto.setTrainingSampleSize(metrics.getTrainingSampleSize());
-        dto.setRealOutcomesCount(regressionModel.getRealOutcomesCount());
+        dto.setRealOutcomesCount(predictionService.getRealOutcomesCount());
         dto.setFeaturesUsed(metrics.getFeaturesUsed());
         dto.setFeatureCoefficients(metrics.getFeatureCoefficients());
         dto.setIntercept(metrics.getIntercept());

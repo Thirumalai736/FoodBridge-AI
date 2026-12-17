@@ -29,8 +29,15 @@ public class AiServiceClient {
     @Autowired
     public AiServiceClient(
             @Value("${foodbridge.ai-service.url:http://localhost:8083}") String aiServiceUrl,
-            @Value("${foodbridge.internal.secret:${app.internal.secret:foodbridge-local-internal-service-secret-2026}}") String internalSecret) {
+            @Value("${foodbridge.internal.secret}") String internalSecret) {
         this(aiServiceUrl, internalSecret, createDefaultRestTemplate(3000, 5000));
+    }
+
+    @jakarta.annotation.PostConstruct
+    public void validateSecret() {
+        if (internalSecret == null || internalSecret.getBytes(java.nio.charset.StandardCharsets.UTF_8).length < 32) {
+            throw new IllegalStateException("FATAL: INTERNAL_SERVICE_SECRET is missing or shorter than 32 bytes (256 bits)!");
+        }
     }
 
     public AiServiceClient(String aiServiceUrl, String internalSecret, RestTemplate restTemplate) {
@@ -79,6 +86,10 @@ public class AiServiceClient {
                 }
                 dto.setRecommendation((String) body.get("recommendation"));
                 dto.setModelVersion((String) body.get("modelVersion"));
+                dto.setModelStatus(body.get("modelStatus") != null ? String.valueOf(body.get("modelStatus")) : "DEMO_BOOTSTRAP");
+                dto.setModelSource(body.get("modelSource") != null ? String.valueOf(body.get("modelSource")) : "SYNTHETIC_DEMO_DATA");
+                dto.setFallbackUsed(body.get("fallbackUsed") instanceof Boolean fb ? fb : false);
+                dto.setConfidenceAvailable(body.get("confidenceAvailable") instanceof Boolean ca ? ca : (dto.getConfidenceScore() != null));
                 dto.setPredictedAt(java.time.LocalDateTime.now());
 
                 // Map metrics if present
@@ -213,6 +224,43 @@ public class AiServiceClient {
             log.warn("Could not fetch AI analytics from AI Service: {}. Falling back.", e.getMessage());
         }
         return null;
+    }
+
+    /**
+     * Proxy record completed donation outcome to AI service for persistent learning
+     */
+    @SuppressWarnings("unchecked")
+    public Map<String, Object> recordOutcome(Map<String, Object> payload) {
+        String url = aiServiceUrl + "/internal/ai/record-outcome";
+        try {
+            HttpEntity<Map<String, Object>> entity = new HttpEntity<>(payload, createInternalHeaders());
+            ResponseEntity<Map> response = restTemplate.exchange(url, HttpMethod.POST, entity, Map.class);
+            if (response.getBody() != null) {
+                return (Map<String, Object>) response.getBody();
+            }
+        } catch (Exception e) {
+            log.warn("Could not record outcome to AI Service ({}): {}", url, e.getMessage());
+        }
+        return null;
+    }
+
+    /**
+     * Proxy retrain command to AI service
+     */
+    @SuppressWarnings("unchecked")
+    public Map<String, Object> retrainModel() {
+        String url = aiServiceUrl + "/internal/ai/retrain";
+        try {
+            HttpEntity<Void> entity = new HttpEntity<>(createInternalHeaders());
+            ResponseEntity<Map> response = restTemplate.exchange(url, HttpMethod.POST, entity, Map.class);
+            if (response.getBody() != null) {
+                return (Map<String, Object>) response.getBody();
+            }
+        } catch (Exception e) {
+            log.warn("Could not trigger retraining in AI Service: {}", e.getMessage());
+            return Map.of("success", false, "message", "AI Service unreachable: " + e.getMessage());
+        }
+        return Map.of("success", false, "message", "No response from AI Service");
     }
 
     @SuppressWarnings("unchecked")

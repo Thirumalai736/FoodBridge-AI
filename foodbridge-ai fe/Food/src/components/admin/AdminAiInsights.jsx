@@ -16,9 +16,9 @@ export default function AdminAiInsights() {
       .finally(() => setLoading(false));
   }, []);
 
-  const r2Score = metrics?.rSquared != null ? Math.round(metrics.rSquared * 1000) / 10 : 95.3;
-  const maeVal = metrics?.maeKg != null ? metrics.maeKg : 2.49;
-  const rmseVal = metrics?.rmseKg != null ? metrics.rmseKg : 3.24;
+  const r2Score = metrics?.rSquared != null ? Math.round(metrics.rSquared * 1000) / 10 : 0;
+  const maeVal = metrics?.maeKg != null ? metrics.maeKg : "N/A";
+  const rmseVal = metrics?.rmseKg != null ? metrics.rmseKg : "N/A";
 
   const accuracyData = [
     { name: "Surplus Model (R²)", score: r2Score },
@@ -27,10 +27,10 @@ export default function AdminAiInsights() {
   ];
 
   const modelTelemetry = [
-    { label: "Surplus Model Fit (R²)", score: `${r2Score}%`, status: "CALIBRATED" },
-    { label: "Mean Absolute Error", score: `${maeVal} kg`, status: "OPTIMIZED" },
-    { label: "Root Mean Square Error", score: `${rmseVal} kg`, status: "CALIBRATED" },
-    { label: "Training Calibration Size", score: `${metrics?.trainingSampleSize || 500} records`, status: "VERIFIED" }
+    { label: "Surplus Model Fit (R²)", score: metrics?.rSquared != null ? `${r2Score}%` : "Pending Data", status: metrics?.rSquared != null ? "CALIBRATED" : "PENDING" },
+    { label: "Mean Absolute Error", score: metrics?.maeKg != null ? `${maeVal} kg` : "Pending Data", status: metrics?.maeKg != null ? "OPTIMIZED" : "PENDING" },
+    { label: "Root Mean Square Error", score: metrics?.rmseKg != null ? `${rmseVal} kg` : "Pending Data", status: metrics?.rmseKg != null ? "CALIBRATED" : "PENDING" },
+    { label: "Training Calibration Size", score: `${metrics?.trainingSampleSize || 0} records`, status: metrics?.trainingSampleSize ? "VERIFIED" : "PENDING" }
   ];
 
   return (

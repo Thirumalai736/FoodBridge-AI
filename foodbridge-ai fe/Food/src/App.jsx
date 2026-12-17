@@ -23,6 +23,7 @@ const DonationDetailsPage = lazy(() => import("./pages/DonationDetailsPage"));
 const NgoDashboard = lazy(() => import("./pages/NgoDashboard"));
 const VolunteerDashboard = lazy(() => import("./pages/VolunteerDashboard"));
 const AdminDashboard = lazy(() => import("./pages/AdminDashboard"));
+const MonthlyAnalyticsPage = lazy(() => import("./pages/MonthlyAnalyticsPage"));
 
 function PageLoader() {
   return (
@@ -126,6 +127,16 @@ function AppContent() {
                 <Route path="/admin/dashboard" element={
                   <ProtectedRoute allowedRoles={["ADMIN"]}>
                     <AdminDashboard />
+                  </ProtectedRoute>
+                } />
+                <Route path="/statistics" element={
+                  <ProtectedRoute allowedRoles={["DONOR", "NGO", "VOLUNTEER", "ADMIN"]}>
+                    <MonthlyAnalyticsPage />
+                  </ProtectedRoute>
+                } />
+                <Route path="/admin/monthly-analytics" element={
+                  <ProtectedRoute allowedRoles={["DONOR", "NGO", "VOLUNTEER", "ADMIN"]}>
+                    <MonthlyAnalyticsPage />
                   </ProtectedRoute>
                 } />
 

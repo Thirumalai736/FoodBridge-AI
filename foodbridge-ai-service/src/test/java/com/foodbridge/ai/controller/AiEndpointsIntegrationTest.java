@@ -34,6 +34,23 @@ class AiEndpointsIntegrationTest {
     @Autowired
     private ObjectMapper objectMapper;
 
+    @org.springframework.boot.test.mock.mockito.MockBean
+    private com.foodbridge.ai.repository.TrainingOutcomeRepository trainingOutcomeRepository;
+
+    private final java.util.concurrent.atomic.AtomicLong outcomeCount = new java.util.concurrent.atomic.AtomicLong(0);
+
+    @org.junit.jupiter.api.BeforeEach
+    void setUpMockRepo() {
+        outcomeCount.set(0);
+        org.mockito.Mockito.when(trainingOutcomeRepository.count()).thenAnswer(i -> outcomeCount.get());
+        org.mockito.Mockito.when(trainingOutcomeRepository.existsByOutcomeReference(org.mockito.ArgumentMatchers.any())).thenReturn(false);
+        org.mockito.Mockito.when(trainingOutcomeRepository.save(org.mockito.ArgumentMatchers.any(com.foodbridge.ai.entity.TrainingOutcome.class)))
+                .thenAnswer(i -> {
+                    outcomeCount.incrementAndGet();
+                    return i.getArgument(0);
+                });
+    }
+
     @Test
     @DisplayName("Health endpoint is public and reports UP")
     void testHealthEndpoint() throws Exception {
@@ -62,8 +79,10 @@ class AiEndpointsIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.predictedLeftoverQuantityKg", greaterThan(10.0)))
                 .andExpect(jsonPath("$.wasteRiskScore", greaterThan(0.0)))
-                .andExpect(jsonPath("$.confidenceScore", greaterThan(70.0)))
+                .andExpect(jsonPath("$.confidenceAvailable").value(false))
+                .andExpect(jsonPath("$.confidenceScore").doesNotExist())
                 .andExpect(jsonPath("$.modelStatus").value("DEMO_BOOTSTRAP"))
+                .andExpect(jsonPath("$.modelSource").value("SYNTHETIC_DEMO_DATA"))
                 .andExpect(jsonPath("$.modelMetrics.rSquared", greaterThan(0.70)));
     }
 
@@ -73,7 +92,8 @@ class AiEndpointsIntegrationTest {
         mockMvc.perform(get("/internal/ai/metrics")
                         .header("X-Internal-Service-Key", INTERNAL_SECRET))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.algorithm").value("RIDGE_REGRESSION_OLS"))
+                .andExpect(jsonPath("$.algorithm").value("SMILE_RIDGE_REGRESSION"))
+                .andExpect(jsonPath("$.metricsType").value("DEMO_METRICS"))
                 .andExpect(jsonPath("$.rSquared", greaterThan(0.70)))
                 .andExpect(jsonPath("$.maeKg", greaterThan(0.0)))
                 .andExpect(jsonPath("$.rmseKg", greaterThan(0.0)))
@@ -174,5 +194,16 @@ class AiEndpointsIntegrationTest {
                 .andExpect(jsonPath("$.demoBootstrap").value(true))
                 .andExpect(jsonPath("$.rSquared", greaterThan(0.70)))
                 .andExpect(jsonPath("$.featuresUsed", hasItem("quantityPreparedKg")));
+    }
+
+    @Test
+    @DisplayName("POST /internal/ai/retrain returns honest insufficient data status when outcomes < 50")
+    void testRetrainEndpoint() throws Exception {
+        mockMvc.perform(post("/internal/ai/retrain")
+                        .header("X-Internal-Service-Key", INTERNAL_SECRET))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(false))
+                .andExpect(jsonPath("$.modelStatus").value("INSUFFICIENT_REAL_DATA"))
+                .andExpect(jsonPath("$.message", containsString("at least 50")));
     }
 }

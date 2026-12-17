@@ -283,7 +283,7 @@ public class AuthController {
             @Valid @RequestBody LoginRequest request, jakarta.servlet.http.HttpServletRequest httpRequest) {
 
         String ip = getClientIp(httpRequest);
-        if (!rateLimiterService.isAllowed("login:" + ip, 15, 60)) {
+        if (!rateLimiterService.isAllowed("login:" + ip, 60, 60)) {
             return ResponseEntity.status(429).body(Map.of("message", "Too many login attempts. Please wait a minute and try again."));
         }
 

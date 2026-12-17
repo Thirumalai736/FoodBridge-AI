@@ -110,7 +110,7 @@ public class AiIntegrationService {
         }
 
         if (prompt != null && (prompt.toLowerCase().contains("donate") || prompt.toLowerCase().contains("food"))) {
-            return "To donate surplus food, navigate to the Donor Dashboard and click 'Post Surplus Batch'. Enter the food details, quantity, and prepared time. Our AI will automatically verify food safety and match you with nearby verified NGOs!";
+            return "To donate surplus food, navigate to the Donor Dashboard and click 'Post Surplus Batch'. Enter the food details, quantity, and prepared time. Food safety is screened using deterministic rules and must be confirmed through human inspection. Verified nearby NGOs will then be matched for pickup.";
         } else if (prompt != null && (prompt.toLowerCase().contains("volunteer") || prompt.toLowerCase().contains("deliver"))) {
             return "Volunteers are automatically assigned pickup tasks based on real-time location proximity. When an assignment arrives, you will have 100 seconds to accept the delivery corridor.";
         }

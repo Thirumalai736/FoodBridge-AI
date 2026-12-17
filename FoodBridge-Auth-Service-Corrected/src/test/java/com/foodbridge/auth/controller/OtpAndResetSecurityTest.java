@@ -340,5 +340,18 @@ public class OtpAndResetSecurityTest {
         assertFalse((Boolean) suspendedBody.get("valid"));
         assertFalse((Boolean) suspendedBody.get("active"));
         assertEquals("SUSPENDED", suspendedBody.get("status"));
+
+        // 5. Explicit REJECTED user in Auth -> returns status and accountStatus = REJECTED, active = false
+        user.setStatus("REJECTED");
+        ResponseEntity<?> rejectedRes = internalAuthController.introspect(
+                "test-secret-key",
+                Map.of("userId", 10L, "tokenVersion", 2)
+        );
+        assertEquals(200, rejectedRes.getStatusCode().value());
+        Map<?, ?> rejectedBody = (Map<?, ?>) rejectedRes.getBody();
+        assertFalse((Boolean) rejectedBody.get("valid"));
+        assertFalse((Boolean) rejectedBody.get("active"));
+        assertEquals("REJECTED", rejectedBody.get("status"));
+        assertEquals("REJECTED", rejectedBody.get("accountStatus"));
     }
 }

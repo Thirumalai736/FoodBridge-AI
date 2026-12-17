@@ -51,7 +51,7 @@ services:
       JWT_SECRET: ${JWT_SECRET}
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}
       ADMIN_SEED_EMAIL: ${ADMIN_SEED_EMAIL:-admin@foodbridge.org}
-      ADMIN_SEED_PASSWORD: ${ADMIN_SEED_PASSWORD:-Admin@FoodBridge2026!}
+      ADMIN_SEED_PASSWORD: ${ADMIN_SEED_PASSWORD:-}
       INTERNAL_SERVICE_SECRET: ${INTERNAL_SERVICE_SECRET}
     depends_on:
       mysql:
@@ -73,7 +73,13 @@ services:
       - "8083:8083"
     environment:
       INTERNAL_SERVICE_SECRET: ${INTERNAL_SERVICE_SECRET}
+      AI_MONGODB_URI: mongodb://mongodb:27017/foodbridge_ai_db
+      AI_MONGODB_DATABASE: foodbridge_ai_db
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+    depends_on:
+      mongodb:
+        condition: service_healthy
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:8083/health || exit 1"]
       interval: 10s
@@ -91,6 +97,7 @@ services:
       - "8082:8082"
     environment:
       MONGODB_URI: mongodb://mongodb:27017/foodbridge_core_db
+      MONGODB_DATABASE: foodbridge_core_db
       MONGODB_DB: foodbridge_core_db
       AUTH_SERVICE_URL: http://auth-service:8081
       AI_SERVICE_URL: http://ai-service:8083

@@ -175,6 +175,13 @@ export default function Navbar() {
       </a>
     );
   })}
+              <Link
+                to={cleanRole ? "/statistics" : "/login"}
+                className="px-4 py-2 text-xs font-bold text-slate-700 hover:text-slate-900 hover:bg-slate-100 rounded-[12px] border border-slate-200 bg-white transition-all cursor-pointer"
+                id="nav-statistics"
+              >
+                Statistics
+              </Link>
             </div>
           </div>
 
@@ -337,6 +344,13 @@ export default function Navbar() {
                     {item.label}
                   </a>;
   })}
+              <Link
+                to={cleanRole ? "/statistics" : "/login"}
+                className="block w-full px-4 py-2.5 text-xs font-bold text-slate-700 hover:text-slate-900 hover:bg-slate-100 rounded-[12px] border border-slate-200 bg-white transition-all cursor-pointer"
+                id="nav-mobile-statistics"
+              >
+                Statistics
+              </Link>
             </div>
           </motion.div>}
       </AnimatePresence>

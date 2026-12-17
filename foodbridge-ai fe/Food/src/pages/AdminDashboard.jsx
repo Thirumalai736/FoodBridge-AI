@@ -36,6 +36,7 @@ import AdminAnalytics from "../components/admin/AdminAnalytics";
 import AdminAiInsights from "../components/admin/AdminAiInsights";
 import AdminSettings from "../components/admin/AdminSettings";
 import AdminUserManagement from "../components/admin/AdminUserManagement";
+import { Link } from "react-router-dom";
 export default function AdminDashboard() {
   const { user } = useAppSelector((state) => state.auth);
   const { analytics } = useAppSelector((state) => state.donations);
@@ -215,6 +216,13 @@ export default function AdminDashboard() {
   >
                   <FileText className="w-4 h-4" /> <span>Academic Audit Record</span>
                 </button>
+                <Link
+                  to="/admin/monthly-analytics"
+                  className="bg-emerald-600 hover:bg-emerald-500 text-white px-5 py-3 rounded-2xl font-black text-xs uppercase tracking-wider transition-all inline-flex items-center justify-center cursor-pointer shadow-3xs gap-1.5 shrink-0"
+                >
+                  <BarChart3 className="w-4 h-4" />
+                  <span>Monthly graph</span>
+                </Link>
               </div>
             </div>
 

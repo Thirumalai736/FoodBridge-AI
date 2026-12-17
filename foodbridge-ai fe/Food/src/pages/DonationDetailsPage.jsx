@@ -69,14 +69,19 @@ export default function DonationDetailsPage() {
     setClaimSuccessMessage(null);
     try {
       const scheduledVal = claimScheduledTime || new Date(Date.now() + 3600 * 1e3).toISOString();
-      const pickupResult = await api.pickups.claim(
-        parseInt(id),
-        user.profileId || user.id,
-        scheduledVal,
-        claimNotes || `Self pick up. Target direct transit to pantry base.`
+      const notes = claimNotes || `Self pick up. Target direct transit to pantry base.`;
+      const pickupResult = await api.donations.claim(parseInt(id), {
+        scheduledPickupTime: scheduledVal,
+        routingNotes: notes,
+        remarks: notes
+      });
+      const courierAssigned = pickupResult?.status === "VOLUNTEER_ASSIGNED" || pickupResult?.assignmentStatus === "PENDING" || pickupResult?.assignmentStatus === "ACCEPTED";
+      const vName = pickupResult?.volunteerName || (pickupResult?.volunteer?.name) || "Courier Courier";
+      setClaimSuccessMessage(
+        courierAssigned
+          ? `NGO claim successful - Courier Dispatched! Assigned Volunteer: ${vName}`
+          : `Donation accepted — waiting for an available volunteer.`
       );
-      const vName = pickupResult?.volunteerName || "Standby Sequential Agent";
-      setClaimSuccessMessage(`NGO claim successful - Courier Dispatched! Assigned Volunteer: ${vName}`);
       const updated = await api.donations.getById(parseInt(id));
       dispatch(setSelectedDonationDetail(updated));
     } catch (e) {
@@ -493,7 +498,9 @@ export default function DonationDetailsPage() {
 
                 <div className="border border-emerald-800/60 rounded-2xl p-4 bg-slate-900/60 flex flex-col justify-between">
                   <span className="text-[9px] text-slate-400 block font-bold uppercase tracking-wider mb-1">AI Confidence Index</span>
-                  <span className="text-2xl font-black block text-blue-400 font-mono">{prediction.confidenceScore}%</span>
+                  <span className="text-base font-black block text-blue-400 font-mono">
+                    {prediction.confidenceScore != null ? `${prediction.confidenceScore}%` : "Not available — rule-based fallback"}
+                  </span>
                   <span className="text-[9px] text-slate-500 mt-2 block border-t border-slate-800 pt-1">Model confidence rating</span>
                 </div>
               </div>

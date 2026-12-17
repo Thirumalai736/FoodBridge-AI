@@ -1,8 +1,8 @@
 target
-.mvn
+*.jar
+*.class
 .git
-.gitignore
-.vscode
 .idea
+.vscode
 *.log
 .env

@@ -26,14 +26,18 @@ public class NgoRecommendationService {
         List<ScoredNgoRecommendationDTO> recommendations = new ArrayList<>();
 
         for (CandidateNgoDTO ngo : request.getCandidateNgos()) {
-            // Filter: Only VERIFIED and ACTIVE NGOs are eligible for automated recommendation
-            String vStatus = ngo.getVerificationStatus() != null ? ngo.getVerificationStatus().trim().toUpperCase() : "VERIFIED";
-            if (!"VERIFIED".equals(vStatus)) {
-                log.debug("Skipping NGO #{} ({}) due to unverified status: {}", ngo.getNgoId(), ngo.getNgoName(), vStatus);
+            // Strict filtering: Missing status must not be treated as verified or active
+            if (ngo.getVerificationStatus() == null || !"VERIFIED".equalsIgnoreCase(ngo.getVerificationStatus().trim())) {
+                log.debug("Skipping NGO #{} ({}) due to unverified or missing verificationStatus: {}",
+                        ngo.getNgoId(), ngo.getNgoName(), ngo.getVerificationStatus());
                 continue;
             }
-            if (Boolean.FALSE.equals(ngo.getActive())) {
-                log.debug("Skipping NGO #{} ({}) due to inactive status", ngo.getNgoId(), ngo.getNgoName());
+
+            String accStatus = ngo.getAccountStatus();
+            boolean isActive = "ACTIVE".equalsIgnoreCase(accStatus) || Boolean.TRUE.equals(ngo.getActive());
+            if (!isActive || "SUSPENDED".equalsIgnoreCase(accStatus) || "REJECTED".equalsIgnoreCase(accStatus)) {
+                log.debug("Skipping NGO #{} ({}) due to inactive/suspended account status: {}",
+                        ngo.getNgoId(), ngo.getNgoName(), accStatus);
                 continue;
             }
 

@@ -27,6 +27,6 @@ class FoodSafetyAnalysisServiceTest {
         assertEquals("NOT_ANALYZED", res.getAssessmentStatus());
         assertNull(res.getConfidenceScore(), "Confidence score must be null, not fabricated");
         assertEquals("USE_DETERMINISTIC_RULES", res.getRecommendedAction());
-        assertTrue(res.getReason().contains("weights not configured"));
+        assertTrue(res.getReason().contains("not installed"));
     }
 }

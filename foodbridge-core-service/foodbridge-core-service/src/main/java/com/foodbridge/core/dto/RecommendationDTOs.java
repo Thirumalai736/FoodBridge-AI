@@ -74,5 +74,14 @@ public class RecommendationDTOs {
 
         public String getMatchReason() { return matchReason; }
         public void setMatchReason(String matchReason) { this.matchReason = matchReason; }
+
+        private String algorithm;
+        private boolean isMachineLearning;
+
+        public String getAlgorithm() { return algorithm; }
+        public void setAlgorithm(String algorithm) { this.algorithm = algorithm; }
+
+        public boolean isMachineLearning() { return isMachineLearning; }
+        public void setMachineLearning(boolean machineLearning) { isMachineLearning = machineLearning; }
     }
 }

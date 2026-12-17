@@ -98,6 +98,22 @@ public class VolunteerDTOs {
             this.status = status;
         }
 
+        public String getPickupStatus() {
+            return status;
+        }
+
+        public void setPickupStatus(String pickupStatus) {
+            this.status = pickupStatus;
+        }
+
+        public String getAssignmentStatus() {
+            return status;
+        }
+
+        public void setAssignmentStatus(String assignmentStatus) {
+            this.status = assignmentStatus;
+        }
+
         public String getFoodName() {
             return foodName;
         }
@@ -306,4 +322,68 @@ public class VolunteerDTOs {
             this.longitude = longitude;
         }
     }
+
+    public static class AvailableVolunteerDTO {
+        private Long id;
+        private Long userId;
+        private String fullName;
+        private String phone;
+        private String email;
+        private String vehicleType;
+        private String vehicleNumber;
+        private Double latitude;
+        private Double longitude;
+        private Double distanceKm;
+        private String eta;
+        private Double trustScore;
+        private Boolean isAvailable;
+
+        public AvailableVolunteerDTO() {}
+
+        public AvailableVolunteerDTO(Long id, Long userId, String fullName, String phone, String email,
+                                     String vehicleType, String vehicleNumber, Double latitude, Double longitude,
+                                     Double distanceKm, String eta, Double trustScore, Boolean isAvailable) {
+            this.id = id;
+            this.userId = userId;
+            this.fullName = fullName;
+            this.phone = phone;
+            this.email = email;
+            this.vehicleType = vehicleType;
+            this.vehicleNumber = vehicleNumber;
+            this.latitude = latitude;
+            this.longitude = longitude;
+            this.distanceKm = distanceKm;
+            this.eta = eta;
+            this.trustScore = trustScore;
+            this.isAvailable = isAvailable;
+        }
+
+        public Long getId() { return id; }
+        public void setId(Long id) { this.id = id; }
+        public Long getUserId() { return userId; }
+        public void setUserId(Long userId) { this.userId = userId; }
+        public String getFullName() { return fullName; }
+        public void setFullName(String fullName) { this.fullName = fullName; }
+        public String getPhone() { return phone; }
+        public void setPhone(String phone) { this.phone = phone; }
+        public String getEmail() { return email; }
+        public void setEmail(String email) { this.email = email; }
+        public String getVehicleType() { return vehicleType; }
+        public void setVehicleType(String vehicleType) { this.vehicleType = vehicleType; }
+        public String getVehicleNumber() { return vehicleNumber; }
+        public void setVehicleNumber(String vehicleNumber) { this.vehicleNumber = vehicleNumber; }
+        public Double getLatitude() { return latitude; }
+        public void setLatitude(Double latitude) { this.latitude = latitude; }
+        public Double getLongitude() { return longitude; }
+        public void setLongitude(Double longitude) { this.longitude = longitude; }
+        public Double getDistanceKm() { return distanceKm; }
+        public void setDistanceKm(Double distanceKm) { this.distanceKm = distanceKm; }
+        public String getEta() { return eta; }
+        public void setEta(String eta) { this.eta = eta; }
+        public Double getTrustScore() { return trustScore; }
+        public void setTrustScore(Double trustScore) { this.trustScore = trustScore; }
+        public Boolean getIsAvailable() { return isAvailable; }
+        public void setIsAvailable(Boolean isAvailable) { this.isAvailable = isAvailable; }
+    }
 }
+

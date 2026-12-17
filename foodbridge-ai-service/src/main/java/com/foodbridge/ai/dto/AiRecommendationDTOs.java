@@ -39,6 +39,7 @@ public class AiRecommendationDTOs {
         private Double capacityKg;
         private List<String> acceptedFoodTypes;
         private String verificationStatus; // VERIFIED, PENDING, REJECTED
+        private String accountStatus; // ACTIVE, INACTIVE, SUSPENDED
         private Boolean active;
         private Integer completedPickups;
 
@@ -70,6 +71,9 @@ public class AiRecommendationDTOs {
 
         public String getVerificationStatus() { return verificationStatus; }
         public void setVerificationStatus(String verificationStatus) { this.verificationStatus = verificationStatus; }
+
+        public String getAccountStatus() { return accountStatus; }
+        public void setAccountStatus(String accountStatus) { this.accountStatus = accountStatus; }
 
         public Boolean getActive() { return active; }
         public void setActive(Boolean active) { this.active = active; }

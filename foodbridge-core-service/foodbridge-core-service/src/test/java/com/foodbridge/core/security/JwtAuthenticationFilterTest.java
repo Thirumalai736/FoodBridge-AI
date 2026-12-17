@@ -157,4 +157,147 @@ public class JwtAuthenticationFilterTest {
         verify(filterChain, never()).doFilter(request, response);
         assertNull(SecurityContextHolder.getContext().getAuthentication());
     }
+
+    @Test
+    @DisplayName("6. Auth service unavailable or timeout returns 503 and fails closed without allowing bypass")
+    void testAuthServiceUnavailableReturns503() throws Exception {
+        String token = createTestToken(106L, "timeout@foodbridge.com", "DONOR", "ACTIVE", 1, 60000);
+        when(request.getHeader("Authorization")).thenReturn("Bearer " + token);
+
+        when(authServiceClient.introspectToken(106L, 1)).thenReturn(
+                TokenIntrospectionResult.serviceUnavailable("Auth service connection timed out")
+        );
+
+        filter.doFilterInternal(request, response, filterChain);
+
+        verify(response).setStatus(HttpServletResponse.SC_SERVICE_UNAVAILABLE);
+        verify(filterChain, never()).doFilter(request, response);
+        assertNull(SecurityContextHolder.getContext().getAuthentication());
+        assertTrue(responseWriter.toString().contains("temporarily unavailable"));
+        assertFalse(responseWriter.toString().contains("REJECTED"));
+    }
+
+    @Test
+    @DisplayName("7. Internal auth communication failure returns 503 Service Unavailable")
+    void testInternalAuthFailureReturns503() throws Exception {
+        String token = createTestToken(107L, "internal@foodbridge.com", "DONOR", "ACTIVE", 1, 60000);
+        when(request.getHeader("Authorization")).thenReturn("Bearer " + token);
+
+        when(authServiceClient.introspectToken(107L, 1)).thenReturn(
+                TokenIntrospectionResult.internalAuthFailure("Internal service communication failed: 403 Forbidden")
+        );
+
+        filter.doFilterInternal(request, response, filterChain);
+
+        verify(response).setStatus(HttpServletResponse.SC_SERVICE_UNAVAILABLE);
+        verify(filterChain, never()).doFilter(request, response);
+        assertNull(SecurityContextHolder.getContext().getAuthentication());
+        assertFalse(responseWriter.toString().contains("REJECTED"));
+    }
+
+    @Test
+    @DisplayName("8. Client error from Auth service returns 401 Unauthorized without labeling user REJECTED")
+    void testClientErrorReturns401NotRejected() throws Exception {
+        String token = createTestToken(108L, "clienterr@foodbridge.com", "DONOR", "ACTIVE", 1, 60000);
+        when(request.getHeader("Authorization")).thenReturn("Bearer " + token);
+
+        when(authServiceClient.introspectToken(108L, 1)).thenReturn(
+                TokenIntrospectionResult.clientError(400, "Bad Request")
+        );
+
+        filter.doFilterInternal(request, response, filterChain);
+
+        verify(response).setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+        verify(filterChain, never()).doFilter(request, response);
+        assertNull(SecurityContextHolder.getContext().getAuthentication());
+        assertFalse(responseWriter.toString().contains("REJECTED"));
+    }
+
+    @Test
+    @DisplayName("9. Canonical accountStatus claim is supported and works seamlessly")
+    void testCanonicalAccountStatusClaim() throws Exception {
+        String token = Jwts.builder()
+                .subject("canonical@foodbridge.org")
+                .claim("userId", 109L)
+                .claim("role", "VOLUNTEER")
+                .claim("accountStatus", "ACTIVE")
+                .claim("tokenVersion", 1)
+                .issuedAt(new Date())
+                .expiration(new Date(System.currentTimeMillis() + 60000))
+                .signWith(Keys.hmacShaKeyFor(TEST_SECRET.getBytes(StandardCharsets.UTF_8)))
+                .compact();
+
+        when(request.getHeader("Authorization")).thenReturn("Bearer " + token);
+
+        TokenIntrospectionResult intro = new TokenIntrospectionResult();
+        intro.setValid(true);
+        intro.setActive(true);
+        intro.setStatus("ACTIVE");
+        intro.setAccountStatus("ACTIVE");
+        intro.setRole("VOLUNTEER");
+        intro.setTokenVersionValid(true);
+        when(authServiceClient.introspectToken(109L, 1)).thenReturn(intro);
+
+        filter.doFilterInternal(request, response, filterChain);
+
+        verify(filterChain).doFilter(request, response);
+        assertNotNull(SecurityContextHolder.getContext().getAuthentication());
+        assertEquals("canonical@foodbridge.org", SecurityContextHolder.getContext().getAuthentication().getName());
+    }
+
+    @Test
+    @DisplayName("10. Missing status claims in token do NOT default to REJECTED and rely on authoritative introspection")
+    void testMissingStatusClaimsDoNotBecomeRejected() throws Exception {
+        // Token has NO status or accountStatus claims
+        String token = Jwts.builder()
+                .subject("nostatus@foodbridge.org")
+                .claim("userId", 110L)
+                .claim("role", "NGO")
+                .claim("tokenVersion", 1)
+                .issuedAt(new Date())
+                .expiration(new Date(System.currentTimeMillis() + 60000))
+                .signWith(Keys.hmacShaKeyFor(TEST_SECRET.getBytes(StandardCharsets.UTF_8)))
+                .compact();
+
+        when(request.getHeader("Authorization")).thenReturn("Bearer " + token);
+
+        TokenIntrospectionResult intro = new TokenIntrospectionResult();
+        intro.setValid(true);
+        intro.setActive(true);
+        intro.setStatus("ACTIVE");
+        intro.setAccountStatus("ACTIVE");
+        intro.setRole("NGO");
+        intro.setTokenVersionValid(true);
+        when(authServiceClient.introspectToken(110L, 1)).thenReturn(intro);
+
+        filter.doFilterInternal(request, response, filterChain);
+
+        verify(filterChain).doFilter(request, response);
+        assertNotNull(SecurityContextHolder.getContext().getAuthentication());
+        assertEquals("nostatus@foodbridge.org", SecurityContextHolder.getContext().getAuthentication().getName());
+    }
+
+    @Test
+    @DisplayName("11. Real REJECTED account in Auth returns 403 Forbidden even if token claims ACTIVE")
+    void testAuthoritativeRejectedStatusOverridesActiveToken() throws Exception {
+        // Token was issued earlier with ACTIVE
+        String token = createTestToken(111L, "nowrejected@foodbridge.com", "DONOR", "ACTIVE", 1, 60000);
+        when(request.getHeader("Authorization")).thenReturn("Bearer " + token);
+
+        TokenIntrospectionResult intro = new TokenIntrospectionResult();
+        intro.setValid(false);
+        intro.setActive(false);
+        intro.setStatus("REJECTED");
+        intro.setAccountStatus("REJECTED");
+        intro.setRole("DONOR");
+        intro.setTokenVersionValid(true);
+        when(authServiceClient.introspectToken(111L, 1)).thenReturn(intro);
+
+        filter.doFilterInternal(request, response, filterChain);
+
+        verify(response).setStatus(HttpServletResponse.SC_FORBIDDEN);
+        verify(filterChain, never()).doFilter(request, response);
+        assertNull(SecurityContextHolder.getContext().getAuthentication());
+        assertTrue(responseWriter.toString().contains("Account status is REJECTED"));
+    }
 }

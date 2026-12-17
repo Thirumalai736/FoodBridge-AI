@@ -1,0 +1,2 @@
+ALTER TABLE fb_users
+    ADD COLUMN is_available BOOLEAN NOT NULL DEFAULT FALSE;

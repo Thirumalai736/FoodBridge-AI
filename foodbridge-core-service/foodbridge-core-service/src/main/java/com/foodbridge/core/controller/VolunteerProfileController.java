@@ -57,7 +57,12 @@ public class VolunteerProfileController {
         return ResponseEntity.ok(volunteerService.getVolunteerProfile(userId));
     }
 
-    @GetMapping("/{id}")
+    @GetMapping("/available")
+    public ResponseEntity<?> getAvailableVolunteers() {
+        return ResponseEntity.ok(volunteerService.getAvailableVolunteersSanitized());
+    }
+
+    @GetMapping("/{id:[0-9]+}")
     public ResponseEntity<?> getProfileById(@PathVariable Long id) {
         Long authUserId = getAuthUserId();
         if (authUserId == null) {
@@ -69,7 +74,7 @@ public class VolunteerProfileController {
         return ResponseEntity.ok(volunteerService.getVolunteerProfile(id));
     }
 
-    @PutMapping("/{id}/availability")
+    @PutMapping("/{id:[0-9]+}/availability")
     public ResponseEntity<?> updateAvailabilityById(@PathVariable Long id, @RequestBody Map<String, Object> body) {
         Long authUserId = getAuthUserId();
         if (authUserId == null) {
@@ -83,7 +88,7 @@ public class VolunteerProfileController {
         return ResponseEntity.ok(updated);
     }
 
-    @PutMapping("/me/availability")
+    @PutMapping({"/me/availability", "/availability"})
     public ResponseEntity<?> updateMyAvailability(@RequestBody Map<String, Object> body) {
         Long userId = getAuthUserId();
         if (userId == null) {
@@ -94,7 +99,7 @@ public class VolunteerProfileController {
         return ResponseEntity.ok(updated);
     }
 
-    @PostMapping("/{id}/availability")
+    @PostMapping("/{id:[0-9]+}/availability")
     public ResponseEntity<?> toggleAvailabilityPost(@PathVariable Long id, @RequestBody Map<String, Object> body) {
         return updateAvailabilityById(id, body);
     }

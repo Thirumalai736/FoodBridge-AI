@@ -33,6 +33,50 @@ public class VolunteerAssignment {
     private LocalDateTime pickupWindowEnd;
     private String routingNotes;
 
+    private Long donorId;
+    private Double pickupLatitude;
+    private Double pickupLongitude;
+    private Double destinationLatitude;
+    private Double destinationLongitude;
+    private LocalDateTime responseAt;
+    private LocalDateTime acceptedAt;
+    private LocalDateTime pickupAt;
+    private LocalDateTime deliveredAt;
+    private LocalDateTime lastLocationUpdateAt;
+    @org.springframework.data.annotation.Transient
+    private Long remainingSeconds;
+
+    public Long getRemainingSeconds() {
+        if (remainingSeconds != null) {
+            return remainingSeconds;
+        }
+        if (expiresAt != null) {
+            long diff = java.time.Duration.between(LocalDateTime.now(), expiresAt).getSeconds();
+            return Math.max(0, diff);
+        }
+        return null;
+    }
+
+    public void setRemainingSeconds(Long remainingSeconds) {
+        this.remainingSeconds = remainingSeconds;
+    }
+
+    public Long getAssignmentId() {
+        return this.id;
+    }
+
+    public void setAssignmentId(Long assignmentId) {
+        this.id = assignmentId;
+    }
+
+    public LocalDateTime getOfferedAt() {
+        return this.assignedAt;
+    }
+
+    public void setOfferedAt(LocalDateTime offeredAt) {
+        this.assignedAt = offeredAt;
+    }
+
     public VolunteerAssignment() {
     }
 
@@ -224,6 +268,102 @@ public class VolunteerAssignment {
         this.routingNotes = routingNotes;
     }
 
+    public Long getDonorId() {
+        return donorId;
+    }
+
+    public void setDonorId(Long donorId) {
+        this.donorId = donorId;
+    }
+
+    public Double getPickupLatitude() {
+        return pickupLatitude;
+    }
+
+    public void setPickupLatitude(Double pickupLatitude) {
+        this.pickupLatitude = pickupLatitude;
+    }
+
+    public Double getPickupLongitude() {
+        return pickupLongitude;
+    }
+
+    public void setPickupLongitude(Double pickupLongitude) {
+        this.pickupLongitude = pickupLongitude;
+    }
+
+    public Double getDestinationLatitude() {
+        return destinationLatitude;
+    }
+
+    public void setDestinationLatitude(Double destinationLatitude) {
+        this.destinationLatitude = destinationLatitude;
+    }
+
+    public Double getDestinationLongitude() {
+        return destinationLongitude;
+    }
+
+    public void setDestinationLongitude(Double destinationLongitude) {
+        this.destinationLongitude = destinationLongitude;
+    }
+
+    public LocalDateTime getResponseAt() {
+        return responseAt;
+    }
+
+    public void setResponseAt(LocalDateTime responseAt) {
+        this.responseAt = responseAt;
+    }
+
+    public LocalDateTime getAcceptedAt() {
+        return acceptedAt;
+    }
+
+    public void setAcceptedAt(LocalDateTime acceptedAt) {
+        this.acceptedAt = acceptedAt;
+    }
+
+    public LocalDateTime getPickupAt() {
+        return pickupAt;
+    }
+
+    public void setPickupAt(LocalDateTime pickupAt) {
+        this.pickupAt = pickupAt;
+    }
+
+    public LocalDateTime getDeliveredAt() {
+        return deliveredAt;
+    }
+
+    public void setDeliveredAt(LocalDateTime deliveredAt) {
+        this.deliveredAt = deliveredAt;
+    }
+
+    public LocalDateTime getLastLocationUpdateAt() {
+        return lastLocationUpdateAt;
+    }
+
+    public void setLastLocationUpdateAt(LocalDateTime lastLocationUpdateAt) {
+        this.lastLocationUpdateAt = lastLocationUpdateAt;
+    }
+
+    public String getPickupStatus() {
+        return status;
+    }
+
+    public void setPickupStatus(String pickupStatus) {
+        this.status = pickupStatus;
+    }
+
+    public String getAssignmentStatus() {
+        return status;
+    }
+
+    public void setAssignmentStatus(String assignmentStatus) {
+        this.status = assignmentStatus;
+    }
+
     public static Builder builder() {
         return new Builder();
     }
@@ -352,10 +492,70 @@ public class VolunteerAssignment {
             return this;
         }
 
+        public Builder donorId(Long donorId) {
+            this.donorId = donorId;
+            return this;
+        }
+
+        public Builder pickupLatitude(Double pickupLatitude) {
+            this.pickupLatitude = pickupLatitude;
+            return this;
+        }
+
+        public Builder pickupLongitude(Double pickupLongitude) {
+            this.pickupLongitude = pickupLongitude;
+            return this;
+        }
+
+        public Builder destinationLatitude(Double destinationLatitude) {
+            this.destinationLatitude = destinationLatitude;
+            return this;
+        }
+
+        public Builder destinationLongitude(Double destinationLongitude) {
+            this.destinationLongitude = destinationLongitude;
+            return this;
+        }
+
+        public Builder responseAt(LocalDateTime responseAt) {
+            this.responseAt = responseAt;
+            return this;
+        }
+
+        public Builder acceptedAt(LocalDateTime acceptedAt) {
+            this.acceptedAt = acceptedAt;
+            return this;
+        }
+
+        public Builder pickupAt(LocalDateTime pickupAt) {
+            this.pickupAt = pickupAt;
+            return this;
+        }
+
+        public Builder deliveredAt(LocalDateTime deliveredAt) {
+            this.deliveredAt = deliveredAt;
+            return this;
+        }
+
+        public Builder lastLocationUpdateAt(LocalDateTime lastLocationUpdateAt) {
+            this.lastLocationUpdateAt = lastLocationUpdateAt;
+            return this;
+        }
+
         private LocalDateTime scheduledPickupTime;
         private LocalDateTime pickupWindowStart;
         private LocalDateTime pickupWindowEnd;
         private String routingNotes;
+        private Long donorId;
+        private Double pickupLatitude;
+        private Double pickupLongitude;
+        private Double destinationLatitude;
+        private Double destinationLongitude;
+        private LocalDateTime responseAt;
+        private LocalDateTime acceptedAt;
+        private LocalDateTime pickupAt;
+        private LocalDateTime deliveredAt;
+        private LocalDateTime lastLocationUpdateAt;
 
         public VolunteerAssignment build() {
             VolunteerAssignment va = new VolunteerAssignment(id, pickupId, donationId, ngoId, volunteerId, volunteerUserId, volunteerName, foodName, donorName, donorAddress, ngoName, ngoAddress, distanceKm, eta, status, assignedAt, expiresAt);
@@ -363,6 +563,16 @@ public class VolunteerAssignment {
             va.setPickupWindowStart(this.pickupWindowStart);
             va.setPickupWindowEnd(this.pickupWindowEnd);
             va.setRoutingNotes(this.routingNotes);
+            va.setDonorId(this.donorId);
+            va.setPickupLatitude(this.pickupLatitude);
+            va.setPickupLongitude(this.pickupLongitude);
+            va.setDestinationLatitude(this.destinationLatitude);
+            va.setDestinationLongitude(this.destinationLongitude);
+            va.setResponseAt(this.responseAt);
+            va.setAcceptedAt(this.acceptedAt);
+            va.setPickupAt(this.pickupAt);
+            va.setDeliveredAt(this.deliveredAt);
+            va.setLastLocationUpdateAt(this.lastLocationUpdateAt);
             return va;
         }
     }

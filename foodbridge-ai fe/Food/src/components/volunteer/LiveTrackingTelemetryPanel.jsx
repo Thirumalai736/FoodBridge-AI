@@ -16,9 +16,8 @@ export default function LiveTrackingTelemetryPanel({
   const [speed, setSpeed] = useState(pickup.speed || 0);
   const [distanceRemaining, setDistanceRemaining] = useState(pickup.distanceRemaining || 0);
   const [eta, setEta] = useState(pickup.eta || "Calculating...");
-  const [isSimulating, setIsSimulating] = useState(false);
-  const [simStep, setSimStep] = useState(0);
-  const timerRef = useRef(null);
+  const [isBroadcasting, setIsBroadcasting] = useState(false);
+  const watchIdRef = useRef(null);
   const [manualLat, setManualLat] = useState("");
   const [manualLon, setManualLon] = useState("");
   const [manualStatus, setManualStatus] = useState("Travelling to Donor");
@@ -31,50 +30,39 @@ export default function LiveTrackingTelemetryPanel({
     return parseFloat((R * c).toFixed(2));
   };
   useEffect(() => {
-    if (isSimulating) {
-      timerRef.current = setInterval(() => {
-        setSimStep((prevStep) => {
-          const nextStep = prevStep + 1;
-          let nextLat = lat;
-          let nextLon = lon;
-          let nextStatus = currentStatus;
-          let nextSpeed = 40 + Math.round(Math.random() * 15 - 7);
-          if (nextStep <= 6) {
-            nextStatus = "Travelling to Donor";
-            const ratio = nextStep / 6;
-            nextLat = startLat + (donorLat - startLat) * ratio;
-            nextLon = startLon + (donorLon - startLon) * ratio;
-          } else if (nextStep <= 9) {
-            nextStatus = "Food Picked Up";
-            nextLat = donorLat;
-            nextLon = donorLon;
-            nextSpeed = 0;
-          } else if (nextStep <= 16) {
-            nextStatus = "Travelling to NGO";
-            const ratio = (nextStep - 10) / 6;
-            nextLat = donorLat + (ngoLat - donorLat) * ratio;
-            nextLon = donorLon + (ngoLon - donorLon) * ratio;
-          } else {
-            nextStatus = "Delivered";
-            nextLat = ngoLat;
-            nextLon = ngoLon;
-            nextSpeed = 0;
-            setIsSimulating(false);
+    if (isBroadcasting) {
+      if (!("geolocation" in navigator)) {
+        alert("Geolocation is not supported by your browser.");
+        setIsBroadcasting(false);
+        return;
+      }
+      watchIdRef.current = navigator.geolocation.watchPosition(
+        (pos) => {
+          const nextLat = pos.coords.latitude;
+          const nextLon = pos.coords.longitude;
+          let nextSpeed = 0;
+          if (pos.coords.speed != null && !isNaN(pos.coords.speed)) {
+            nextSpeed = Math.round(pos.coords.speed * 3.6);
           }
+          const isEnRouteNgo = pickup.pickupStatus === "PICKED_UP" || pickup.status === "PICKED_UP" || pickup.status === "IN_TRANSIT";
+          const targetLat = isEnRouteNgo ? ngoLat : donorLat;
+          const targetLon = isEnRouteNgo ? ngoLon : donorLon;
           let dist = 0;
-          if (nextStatus === "Travelling to Donor") {
-            dist = calculateDistance(nextLat, nextLon, donorLat, donorLon);
-          } else {
-            dist = calculateDistance(nextLat, nextLon, ngoLat, ngoLon);
+          if (targetLat != null && targetLon != null) {
+            dist = calculateDistance(nextLat, nextLon, targetLat, targetLon);
           }
-          const calculatedMinutes = dist > 0 ? Math.round(dist / (nextSpeed || 30) * 60) : 0;
-          const nextEta = dist > 0 ? `${Math.max(1, calculatedMinutes)} mins` : "Arrived";
+          const activeSpeed = nextSpeed > 0 ? nextSpeed : 30;
+          const calculatedMinutes = dist > 0 ? Math.round(dist / activeSpeed * 60) : 0;
+          const nextEta = dist > 0.05 ? `${Math.max(1, calculatedMinutes)} mins` : "Arrived";
+          const nextStatus = isEnRouteNgo ? "IN_TRANSIT" : "EN_ROUTE_TO_DONOR";
+
           setLat(nextLat);
           setLon(nextLon);
           setCurrentStatus(nextStatus);
           setSpeed(nextSpeed);
           setDistanceRemaining(dist);
           setEta(nextEta);
+
           onUpdateTracking({
             latitude: nextLat,
             longitude: nextLon,
@@ -83,20 +71,26 @@ export default function LiveTrackingTelemetryPanel({
             distanceRemaining: dist,
             eta: nextEta
           });
-          return nextStep;
-        });
-      }, 5e3);
+        },
+        (err) => {
+          console.warn("GPS watch error:", err);
+        },
+        { enableHighAccuracy: true, timeout: 10000, maximumAge: 3000 }
+      );
     } else {
-      if (timerRef.current) {
-        clearInterval(timerRef.current);
+      if (watchIdRef.current != null) {
+        navigator.geolocation.clearWatch(watchIdRef.current);
+        watchIdRef.current = null;
       }
     }
     return () => {
-      if (timerRef.current) {
-        clearInterval(timerRef.current);
+      if (watchIdRef.current != null) {
+        navigator.geolocation.clearWatch(watchIdRef.current);
+        watchIdRef.current = null;
       }
     };
-  }, [isSimulating, lat, lon, currentStatus]);
+  }, [isBroadcasting, donorLat, donorLon, ngoLat, ngoLon, pickup.pickupStatus, pickup.status]);
+
   const handleManualSubmit = async (e) => {
     e.preventDefault();
     const parsedLat = parseFloat(manualLat);
@@ -107,44 +101,45 @@ export default function LiveTrackingTelemetryPanel({
     }
     let targetLat = manualStatus === "Travelling to Donor" ? donorLat : ngoLat;
     let targetLon = manualStatus === "Travelling to Donor" ? donorLon : ngoLon;
-    const dist = calculateDistance(parsedLat, parsedLon, targetLat, targetLon);
-    const mockSpeed = 35;
-    const calculatedMinutes = Math.max(1, Math.round(dist / mockSpeed * 60));
-    const finalEta = `${calculatedMinutes} mins`;
+    let dist = 0;
+    if (targetLat != null && targetLon != null) {
+      dist = calculateDistance(parsedLat, parsedLon, targetLat, targetLon);
+    }
+    const realSpeed = speed > 0 ? speed : 0;
+    const activeSpeed = realSpeed > 0 ? realSpeed : 25;
+    const calculatedMinutes = dist > 0 ? Math.max(1, Math.round(dist / activeSpeed * 60)) : 0;
+    const finalEta = dist > 0.05 ? `${calculatedMinutes} mins` : "Arrived";
     setLat(parsedLat);
     setLon(parsedLon);
     setCurrentStatus(manualStatus);
-    setSpeed(mockSpeed);
     setDistanceRemaining(dist);
     setEta(finalEta);
     await onUpdateTracking({
       latitude: parsedLat,
       longitude: parsedLon,
       trackingStatus: manualStatus,
-      speed: mockSpeed,
+      speed: realSpeed,
       distanceRemaining: dist,
       eta: finalEta
     });
     setManualLat("");
     setManualLon("");
-    alert("Manual GPS coordinate override pushed successfully!");
   };
   const handleReset = () => {
-    setIsSimulating(false);
-    setSimStep(0);
+    setIsBroadcasting(false);
     setLat(startLat);
     setLon(startLon);
     setCurrentStatus("Assigned");
     setSpeed(0);
-    setDistanceRemaining(2.4);
-    setEta("10 mins");
+    setDistanceRemaining(0);
+    setEta("Calculating...");
     onUpdateTracking({
       latitude: startLat,
       longitude: startLon,
       trackingStatus: "Assigned",
       speed: 0,
-      distanceRemaining: 2.4,
-      eta: "10 mins"
+      distanceRemaining: 0,
+      eta: "Calculating..."
     });
   };
   const getSvgCoordinates = (clat, clon) => {
@@ -173,28 +168,28 @@ export default function LiveTrackingTelemetryPanel({
             Active GPS Broadcast
           </span>
           <h4 className="font-black text-xs text-white uppercase tracking-wider flex items-center gap-1.5 mt-1">
-            <Compass className={`w-4 h-4 text-emerald-500 ${isSimulating ? "animate-spin" : ""}`} /> 
+            <Compass className={`w-4 h-4 text-emerald-500 ${isBroadcasting ? "animate-spin" : ""}`} /> 
             Live Courier Dispatch Center
           </h4>
         </div>
 
         <div className="flex gap-2">
           <button
-    onClick={() => setIsSimulating(!isSimulating)}
-    className={`px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-wider transition-all flex items-center gap-1 cursor-pointer shadow-3xs ${isSimulating ? "bg-amber-600 hover:bg-amber-700 text-white" : "bg-emerald-600 hover:bg-emerald-700 text-white"}`}
-  >
-            {isSimulating ? <>
-                <Pause className="w-3.5 h-3.5 fill-white" /> Pause Telemetry
+            onClick={() => setIsBroadcasting(!isBroadcasting)}
+            className={`px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-wider transition-all flex items-center gap-1 cursor-pointer shadow-3xs ${isBroadcasting ? "bg-amber-600 hover:bg-amber-700 text-white" : "bg-emerald-600 hover:bg-emerald-700 text-white"}`}
+          >
+            {isBroadcasting ? <>
+                <Pause className="w-3.5 h-3.5 fill-white" /> Pause GPS Broadcast
               </> : <>
-                <Play className="w-3.5 h-3.5 fill-white" /> Start Broadcast (5s interval)
+                <Play className="w-3.5 h-3.5 fill-white" /> Start Live GPS Broadcast
               </>}
           </button>
 
           <button
-    onClick={handleReset}
-    className="p-1.5 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-lg text-slate-400 hover:text-slate-200 cursor-pointer transition-all"
-    title="Reset Simulation"
-  >
+            onClick={handleReset}
+            className="p-1.5 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-lg text-slate-400 hover:text-slate-200 cursor-pointer transition-all"
+            title="Reset Telemetry"
+          >
             <RefreshCw className="w-3.5 h-3.5" />
           </button>
         </div>

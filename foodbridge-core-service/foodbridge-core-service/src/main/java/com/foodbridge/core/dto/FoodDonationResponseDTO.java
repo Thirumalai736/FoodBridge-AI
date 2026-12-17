@@ -38,6 +38,20 @@ public class FoodDonationResponseDTO {
 
     private String status;
 
+    private String safetyStatus;
+    private String assessmentStatus;
+    private String assessmentType;
+    private Double confidenceScore;
+    private Double safeWindowHours;
+    private String recommendation;
+    private String estimatedSafeUntil;
+    private String safetyNotes;
+    private Double tempCelsius;
+    private Double phLevel;
+    private Integer odorGrade;
+    private Integer visualAppearanceGrade;
+    private java.util.Map<String, Object> aiInputs;
+
     private Long claimedNgoId;
     private String claimedNgoName;
     private LocalDateTime claimedAt;
@@ -47,7 +61,22 @@ public class FoodDonationResponseDTO {
     private LocalDateTime pickupWindowEnd;
     private String routingNotes;
 
+    private Long assignedVolunteerId;
+    private String assignedVolunteerName;
+    private Object volunteer;
+
+    private LocalDateTime volunteerAssignedAt;
+    private LocalDateTime volunteerAcceptedAt;
+    private LocalDateTime enRouteAt;
+    private LocalDateTime atDonorAt;
+    private LocalDateTime pickedUpAt;
+    private LocalDateTime inTransitAt;
+    private LocalDateTime atNgoAt;
+    private LocalDateTime deliveredAt;
+    private LocalDateTime completedAt;
+
     private LocalDateTime createdAt;
+    private LocalDateTime updatedAt;
 
     public FoodDonationResponseDTO() {
     }
@@ -89,6 +118,20 @@ public class FoodDonationResponseDTO {
         dto.setAiAnalysisResult(donation.getAiAnalysisResult());
         dto.setStatus(donation.getStatus());
 
+        dto.setSafetyStatus(donation.getSafetyStatus());
+        dto.setAssessmentStatus(donation.getAssessmentStatus());
+        dto.setAssessmentType(donation.getAssessmentType());
+        dto.setConfidenceScore(donation.getConfidenceScore());
+        dto.setSafeWindowHours(donation.getSafeWindowHours());
+        dto.setRecommendation(donation.getRecommendation());
+        dto.setEstimatedSafeUntil(donation.getEstimatedSafeUntil());
+        dto.setSafetyNotes(donation.getSafetyNotes());
+        dto.setTempCelsius(donation.getTempCelsius());
+        dto.setPhLevel(donation.getPhLevel());
+        dto.setOdorGrade(donation.getOdorGrade());
+        dto.setVisualAppearanceGrade(donation.getVisualAppearanceGrade());
+        dto.setAiInputs(donation.getAiInputs());
+
         dto.setClaimedNgoId(donation.getClaimedNgoId());
         dto.setClaimedNgoName(donation.getClaimedNgoName());
         dto.setClaimedAt(donation.getClaimedAt());
@@ -98,7 +141,18 @@ public class FoodDonationResponseDTO {
         dto.setPickupWindowEnd(donation.getPickupWindowEnd());
         dto.setRoutingNotes(donation.getRoutingNotes());
 
+        dto.setVolunteerAssignedAt(donation.getVolunteerAssignedAt());
+        dto.setVolunteerAcceptedAt(donation.getVolunteerAcceptedAt());
+        dto.setEnRouteAt(donation.getEnRouteAt());
+        dto.setAtDonorAt(donation.getAtDonorAt());
+        dto.setPickedUpAt(donation.getPickedUpAt());
+        dto.setInTransitAt(donation.getInTransitAt());
+        dto.setAtNgoAt(donation.getAtNgoAt());
+        dto.setDeliveredAt(donation.getDeliveredAt());
+        dto.setCompletedAt(donation.getCompletedAt());
+
         dto.setCreatedAt(donation.getCreatedAt());
+        dto.setUpdatedAt(donation.getUpdatedAt());
         return dto;
     }
 
@@ -356,5 +410,245 @@ public class FoodDonationResponseDTO {
 
     public void setCreatedAt(LocalDateTime createdAt) {
         this.createdAt = createdAt;
+    }
+
+    public Long getDonationId() {
+        return id;
+    }
+
+    public String getDonationStatus() {
+        return status;
+    }
+
+    public Long getAcceptedNgoId() {
+        return claimedNgoId;
+    }
+
+    public Long getNgoId() {
+        return claimedNgoId;
+    }
+
+    public String getNgoName() {
+        return claimedNgoName;
+    }
+
+    public Double getLat() {
+        return latitude;
+    }
+
+    public Double getLng() {
+        return longitude;
+    }
+
+    public Double getLon() {
+        return longitude;
+    }
+
+    public Long getAssignedVolunteerId() {
+        return assignedVolunteerId;
+    }
+
+    public void setAssignedVolunteerId(Long assignedVolunteerId) {
+        this.assignedVolunteerId = assignedVolunteerId;
+    }
+
+    public String getAssignedVolunteerName() {
+        return assignedVolunteerName;
+    }
+
+    public void setAssignedVolunteerName(String assignedVolunteerName) {
+        this.assignedVolunteerName = assignedVolunteerName;
+    }
+
+    public Object getVolunteer() {
+        return volunteer;
+    }
+
+    public void setVolunteer(Object volunteer) {
+        this.volunteer = volunteer;
+    }
+
+    public String getSafetyStatus() {
+        return safetyStatus;
+    }
+
+    public void setSafetyStatus(String safetyStatus) {
+        this.safetyStatus = safetyStatus;
+    }
+
+    public String getAssessmentStatus() {
+        return assessmentStatus;
+    }
+
+    public void setAssessmentStatus(String assessmentStatus) {
+        this.assessmentStatus = assessmentStatus;
+    }
+
+    public String getAssessmentType() {
+        return assessmentType;
+    }
+
+    public void setAssessmentType(String assessmentType) {
+        this.assessmentType = assessmentType;
+    }
+
+    public Double getConfidenceScore() {
+        return confidenceScore;
+    }
+
+    public void setConfidenceScore(Double confidenceScore) {
+        this.confidenceScore = confidenceScore;
+    }
+
+    public Double getSafeWindowHours() {
+        return safeWindowHours;
+    }
+
+    public void setSafeWindowHours(Double safeWindowHours) {
+        this.safeWindowHours = safeWindowHours;
+    }
+
+    public String getRecommendation() {
+        return recommendation;
+    }
+
+    public void setRecommendation(String recommendation) {
+        this.recommendation = recommendation;
+    }
+
+    public String getEstimatedSafeUntil() {
+        return estimatedSafeUntil;
+    }
+
+    public void setEstimatedSafeUntil(String estimatedSafeUntil) {
+        this.estimatedSafeUntil = estimatedSafeUntil;
+    }
+
+    public String getSafetyNotes() {
+        return safetyNotes;
+    }
+
+    public void setSafetyNotes(String safetyNotes) {
+        this.safetyNotes = safetyNotes;
+    }
+
+    public Double getTempCelsius() {
+        return tempCelsius;
+    }
+
+    public void setTempCelsius(Double tempCelsius) {
+        this.tempCelsius = tempCelsius;
+    }
+
+    public Double getPhLevel() {
+        return phLevel;
+    }
+
+    public void setPhLevel(Double phLevel) {
+        this.phLevel = phLevel;
+    }
+
+    public Integer getOdorGrade() {
+        return odorGrade;
+    }
+
+    public void setOdorGrade(Integer odorGrade) {
+        this.odorGrade = odorGrade;
+    }
+
+    public Integer getVisualAppearanceGrade() {
+        return visualAppearanceGrade;
+    }
+
+    public void setVisualAppearanceGrade(Integer visualAppearanceGrade) {
+        this.visualAppearanceGrade = visualAppearanceGrade;
+    }
+
+    public java.util.Map<String, Object> getAiInputs() {
+        return aiInputs;
+    }
+
+    public void setAiInputs(java.util.Map<String, Object> aiInputs) {
+        this.aiInputs = aiInputs;
+    }
+
+    public LocalDateTime getVolunteerAssignedAt() {
+        return volunteerAssignedAt;
+    }
+
+    public void setVolunteerAssignedAt(LocalDateTime volunteerAssignedAt) {
+        this.volunteerAssignedAt = volunteerAssignedAt;
+    }
+
+    public LocalDateTime getVolunteerAcceptedAt() {
+        return volunteerAcceptedAt;
+    }
+
+    public void setVolunteerAcceptedAt(LocalDateTime volunteerAcceptedAt) {
+        this.volunteerAcceptedAt = volunteerAcceptedAt;
+    }
+
+    public LocalDateTime getEnRouteAt() {
+        return enRouteAt;
+    }
+
+    public void setEnRouteAt(LocalDateTime enRouteAt) {
+        this.enRouteAt = enRouteAt;
+    }
+
+    public LocalDateTime getAtDonorAt() {
+        return atDonorAt;
+    }
+
+    public void setAtDonorAt(LocalDateTime atDonorAt) {
+        this.atDonorAt = atDonorAt;
+    }
+
+    public LocalDateTime getPickedUpAt() {
+        return pickedUpAt;
+    }
+
+    public void setPickedUpAt(LocalDateTime pickedUpAt) {
+        this.pickedUpAt = pickedUpAt;
+    }
+
+    public LocalDateTime getInTransitAt() {
+        return inTransitAt;
+    }
+
+    public void setInTransitAt(LocalDateTime inTransitAt) {
+        this.inTransitAt = inTransitAt;
+    }
+
+    public LocalDateTime getAtNgoAt() {
+        return atNgoAt;
+    }
+
+    public void setAtNgoAt(LocalDateTime atNgoAt) {
+        this.atNgoAt = atNgoAt;
+    }
+
+    public LocalDateTime getDeliveredAt() {
+        return deliveredAt;
+    }
+
+    public void setDeliveredAt(LocalDateTime deliveredAt) {
+        this.deliveredAt = deliveredAt;
+    }
+
+    public LocalDateTime getCompletedAt() {
+        return completedAt;
+    }
+
+    public void setCompletedAt(LocalDateTime completedAt) {
+        this.completedAt = completedAt;
+    }
+
+    public LocalDateTime getUpdatedAt() {
+        return updatedAt;
+    }
+
+    public void setUpdatedAt(LocalDateTime updatedAt) {
+        this.updatedAt = updatedAt;
     }
 }

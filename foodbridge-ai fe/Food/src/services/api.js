@@ -117,11 +117,13 @@ async function request(endpoint, options = {}) {
     clearTimeout(timeoutId);
 
     const text = await response.text();
-    let data = {};
-    try {
-      data = text ? JSON.parse(text) : {};
-    } catch {
-      data = { message: text };
+    let data = null;
+    if (text && text.trim()) {
+      try {
+        data = JSON.parse(text);
+      } catch {
+        data = { message: text };
+      }
     }
 
     if (!response.ok) {
@@ -488,6 +490,16 @@ export const api = {
 
     async getTracking(id) {
       return await request(`/api/donations/${id}/tracking`);
+    },
+
+    async getAvailableVolunteers(id) {
+      return await request(`/api/donations/${id}/available-volunteers`);
+    },
+
+    async assignVolunteer(id, volunteerId) {
+      return await request(`/api/donations/${id}/assign-volunteer/${volunteerId}`, {
+        method: "POST"
+      });
     }
   },
 
@@ -520,11 +532,15 @@ export const api = {
           predicted_leftover_quantity: res.predictedLeftoverQuantityKg,
           waste_risk_score: res.wasteRiskScore,
           confidence_score: res.confidenceScore,
+          confidenceAvailable: res.confidenceAvailable !== undefined ? res.confidenceAvailable : (res.confidenceScore !== null && res.confidenceScore !== undefined),
+          fallbackUsed: res.fallbackUsed || false,
+          modelStatus: res.modelStatus || "DEMO_BOOTSTRAP",
+          modelSource: res.modelSource || "SYNTHETIC_DEMO_DATA",
           recommendation: res.recommendation,
           modelVersion: res.modelVersion,
           modelMetrics: res.modelMetrics,
-          isHeuristicEstimate: false,
-          calculationModel: res.modelVersion
+          isHeuristicEstimate: res.fallbackUsed || false,
+          calculationModel: res.fallbackUsed ? "RULE_BASED_FALLBACK" : (res.modelVersion || "SMILE_RIDGE_REGRESSION")
         };
       } catch (err) {
         const baseRate = eventType === "WEDDING" ? 0.22 : eventType === "COLLEGE_FEST" ? 0.15 : 0.18;
@@ -532,10 +548,15 @@ export const api = {
         return {
           predicted_leftover_quantity: calcLeftover,
           waste_risk_score: Math.min(95, Math.max(10, Math.round((calcLeftover / (qty || 1)) * 100 * 2.1))),
-          confidence_score: 85.0,
+          confidence_score: null,
+          confidenceAvailable: false,
+          fallbackUsed: true,
+          modelStatus: "RULE_BASED_FALLBACK",
+          modelSource: "LOCAL_RULES",
+          calculationModel: "RULE_BASED_FALLBACK",
           recommendation: `Rule-based fallback estimate for ${eventType} catering: Calculated surplus is ${calcLeftover} KG.`,
           isHeuristicEstimate: true,
-          calculationModel: "RULE_BASED_SAFETY_FALLBACK"
+          modelVersion: "RULE_BASED_FALLBACK_V1"
         };
       }
     },
@@ -553,7 +574,8 @@ export const api = {
           totalDonations: 0,
           totalFoodSavedKg: 0,
           estimatedSavingsKg: 0,
-          confidenceScore: 75.0,
+          confidenceScore: null,
+          confidenceAvailable: false,
           overallAnalysis: "Log surplus food batches to calibrate personalized machine learning models.",
           predictedTrends: [],
           actionableInsights: ["Log initial surplus batches to generate customized pattern optimization guidelines."]
@@ -567,7 +589,8 @@ export const api = {
           totalDonations: data.totalDonations,
           totalFoodSavedKg: data.totalFoodSavedKg,
           estimatedSavingsKg: data.estimatedSurplusNextWeekKg,
-          confidenceScore: data.confidenceScore,
+          confidenceScore: data.confidenceScore ?? null,
+          confidenceAvailable: data.confidenceScore != null,
           optimalPickupWindow: data.optimalPickupWindow,
           topCategory: data.topCategory,
           predictedTrends: (data.predictedTrends || []).map(t => ({
@@ -591,7 +614,8 @@ export const api = {
           totalDonations: 0,
           totalFoodSavedKg: 0,
           estimatedSavingsKg: 0,
-          confidenceScore: 75.0,
+          confidenceScore: null,
+          confidenceAvailable: false,
           overallAnalysis: "Calibration pending historical records.",
           predictedTrends: [],
           actionableInsights: ["Log initial surplus batches to calibrate pattern models."]
@@ -653,6 +677,10 @@ export const api = {
       return await request("/api/volunteers/me");
     },
 
+    async getAvailable() {
+      return await request("/api/volunteers/available");
+    },
+
     async getById(id) {
       return await request(`/api/volunteers/${id}`);
     },
@@ -676,11 +704,30 @@ export const api = {
   },
 
   volunteerAssignments: {
+    async getMyOffers() {
+      try {
+        const res = await request("/api/volunteer-assignments/my-offers");
+        if (Array.isArray(res)) {
+          return res;
+        }
+        return [];
+      } catch (err) {
+        if (err.status === 404 || err.status === 204) {
+          return [];
+        }
+        throw err;
+      }
+    },
+
     async getMyPending() {
       try {
-        return await request("/api/volunteer-assignments/my-pending");
+        const res = await request("/api/volunteer-assignments/my-pending");
+        if (!res || typeof res !== "object" || (!res.id && !res.pickupId && !res.donationId)) {
+          return null;
+        }
+        return res;
       } catch (err) {
-        if (err.status === 404) {
+        if (err.status === 404 || err.status === 204) {
           return null;
         }
         throw err;
@@ -709,8 +756,8 @@ export const api = {
     },
 
     async getByDonationId(donationId) {
-      const list = await request("/api/inspections");
-      return (list || []).filter(i => String(i.donationId) === String(donationId));
+      if (!donationId) return [];
+      return await request(`/api/inspections?donationId=${donationId}`);
     },
 
     async getAll() {
@@ -738,6 +785,9 @@ export const api = {
 
     async getAssigned(query = {}) {
       const authUser = getAuthUser();
+      if (query && query.ngoId) {
+        return await request(`/api/volunteer-assignments/ngo/${query.ngoId}`);
+      }
       const volId = query.volunteerId || (authUser ? (authUser.id || authUser.profileId) : null);
       if (!volId) {
         throw new Error("Authenticated volunteer ID is required to fetch assigned pickups.");
@@ -745,16 +795,40 @@ export const api = {
       return await request(`/api/volunteer-assignments/volunteer/${volId}`);
     },
 
-    async claim(donationId, ngoId, scheduledTime, routingNotes) {
-      return await api.donations.updateStatus(donationId, "NGO_ACCEPTED", ngoId, routingNotes);
+    async claim(donationId, scheduledTimeOrData, maybeScheduledTime, maybeRoutingNotes) {
+      let scheduledPickupTime;
+      let routingNotes;
+
+      if (typeof scheduledTimeOrData === "object" && scheduledTimeOrData !== null) {
+        scheduledPickupTime = scheduledTimeOrData.scheduledPickupTime || scheduledTimeOrData.scheduledTime;
+        routingNotes = scheduledTimeOrData.routingNotes || scheduledTimeOrData.remarks;
+      } else if (typeof maybeScheduledTime === "string" && (maybeScheduledTime.includes("T") || maybeScheduledTime.includes("-") || maybeScheduledTime.includes(":"))) {
+        // Handle legacy (donationId, ngoId, scheduledTime, routingNotes) without sending ngoId
+        scheduledPickupTime = maybeScheduledTime;
+        routingNotes = maybeRoutingNotes;
+      } else if (typeof scheduledTimeOrData === "string") {
+        // Handle (donationId, scheduledTime, routingNotes)
+        scheduledPickupTime = scheduledTimeOrData;
+        routingNotes = maybeScheduledTime;
+      }
+
+      return await api.donations.claim(donationId, {
+        scheduledPickupTime,
+        routingNotes: routingNotes || "Direct acceptance from NGO dashboard portal.",
+        remarks: routingNotes || "Direct acceptance from NGO dashboard portal."
+      });
     },
 
     async assignVolunteer(pickupId, volunteerId) {
       return await api.donations.updateStatus(pickupId, "VOLUNTEER_ASSIGNED", volunteerId, "Volunteer assigned");
     },
 
-    async updateStatus(pickupId, status, remarks) {
-      return await api.donations.updateStatus(pickupId, status, null, remarks);
+    async updateStatus(pickupIdOrDonationId, status, remarks) {
+      let id = pickupIdOrDonationId;
+      if (typeof pickupIdOrDonationId === "object" && pickupIdOrDonationId !== null) {
+        id = pickupIdOrDonationId.donationId || pickupIdOrDonationId.pickupId || pickupIdOrDonationId.id;
+      }
+      return await api.donations.updateStatus(id, status, null, remarks);
     },
 
     async getPendingRequest() {
@@ -955,6 +1029,16 @@ export const api = {
         }
       }
       return data;
+    }
+  },
+
+  users: {
+    async getMe() {
+      return await request("/api/users/me");
+    },
+
+    async getProfile(id) {
+      return await request(`/api/users/${id}`);
     }
   },
 

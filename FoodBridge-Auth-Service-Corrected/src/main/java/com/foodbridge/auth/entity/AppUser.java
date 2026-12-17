@@ -25,7 +25,7 @@ public class AppUser {
 	@Column(nullable = false, length = 255)
 	private String password;
 
-	@Enumerated(EnumType.STRING)
+	@Convert(converter = RoleAttributeConverter.class)
 	@Column(nullable = false, length = 20)
 	private Role role;
 
@@ -96,6 +96,17 @@ public class AppUser {
 
 	@Column(name = "token_version", nullable = false)
 	private Integer tokenVersion = 1;
+
+	@Column(name = "is_available")
+	private Boolean isAvailable = true;
+
+	public Boolean getIsAvailable() {
+		return isAvailable != null ? isAvailable : true;
+	}
+
+	public void setIsAvailable(Boolean isAvailable) {
+		this.isAvailable = isAvailable;
+	}
 
 	public Long getId() {
 		return id;

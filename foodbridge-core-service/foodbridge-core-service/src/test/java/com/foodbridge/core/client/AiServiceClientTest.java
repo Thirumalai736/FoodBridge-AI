@@ -130,4 +130,55 @@ class AiServiceClientTest {
         assertNotNull(reply);
         assertEquals("Surplus batches can be posted via the Donor Portal.", reply);
     }
+
+    @Test
+    @DisplayName("AiServiceClient recordOutcome calls AI Service and deserializes response")
+    void testRecordOutcomeSuccess() {
+        Map<String, Object> respBody = Map.of(
+                "recorded", true,
+                "totalOutcomesCount", 12,
+                "modelStatus", "DEMO_BOOTSTRAP",
+                "message", "Recorded outcome successfully."
+        );
+
+        when(restTemplate.exchange(
+                eq("http://localhost:8083/internal/ai/record-outcome"),
+                eq(HttpMethod.POST),
+                any(HttpEntity.class),
+                eq(Map.class)
+        )).thenReturn(new ResponseEntity<>(respBody, HttpStatus.OK));
+
+        Map<String, Object> payload = Map.of(
+                "outcomeReference", "DONATION-50",
+                "preparedQuantityKg", 50.0,
+                "actualLeftoverKg", 5.0
+        );
+
+        Map<String, Object> result = client.recordOutcome(payload);
+        assertNotNull(result);
+        assertEquals(true, result.get("recorded"));
+        assertEquals(12, result.get("totalOutcomesCount"));
+    }
+
+    @Test
+    @DisplayName("AiServiceClient retrainModel calls AI Service and returns status")
+    void testRetrainModelSuccess() {
+        Map<String, Object> respBody = Map.of(
+                "success", true,
+                "modelStatus", "TRAINED_REAL_DATA",
+                "message", "Model retrained."
+        );
+
+        when(restTemplate.exchange(
+                eq("http://localhost:8083/internal/ai/retrain"),
+                eq(HttpMethod.POST),
+                any(HttpEntity.class),
+                eq(Map.class)
+        )).thenReturn(new ResponseEntity<>(respBody, HttpStatus.OK));
+
+        Map<String, Object> result = client.retrainModel();
+        assertNotNull(result);
+        assertEquals(true, result.get("success"));
+        assertEquals("TRAINED_REAL_DATA", result.get("modelStatus"));
+    }
 }

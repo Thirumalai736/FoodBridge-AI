@@ -40,7 +40,7 @@ class PredictionAndRecommendationTest {
         ngoRepository = Mockito.mock(NgoRepository.class);
 
         predictionService = new PredictionService(predictionLogRepository, donationRepository);
-        predictionService.init(); // train model
+        predictionService.init();
         predictionController = new PredictionController(predictionService);
 
         recommendationService = new RecommendationService(ngoRepository);
@@ -48,25 +48,22 @@ class PredictionAndRecommendationTest {
     }
 
     @Test
-    @DisplayName("PredictionService trains model and exposes genuine evaluation metrics")
+    @DisplayName("PredictionService returns explicit RULE_BASED_FALLBACK metrics when AI Service is absent")
     void testModelMetrics() {
         ModelMetricsDTO metrics = predictionService.getMetrics();
         assertNotNull(metrics);
         assertNotNull(metrics.getModelVersion());
-        assertTrue(metrics.getModelVersion().startsWith("FB-ML-SURPLUS"));
-        assertNotNull(metrics.getRSquared());
-        assertTrue(metrics.getRSquared() > 0.70, "Trained model R2 must exceed 0.70");
-        assertNotNull(metrics.getMaeKg());
-        assertTrue(metrics.getMaeKg() > 0.0);
-        assertNotNull(metrics.getRmseKg());
-        assertTrue(metrics.getRmseKg() > 0.0);
-        assertEquals(500, metrics.getTrainingSampleSize());
+        assertEquals("RULE_BASED_FALLBACK_V1", metrics.getModelVersion());
+        assertNull(metrics.getRSquared(), "Fallback must not fabricate R2");
+        assertNull(metrics.getMaeKg());
+        assertNull(metrics.getRmseKg());
+        assertEquals(0, metrics.getTrainingSampleSize());
         assertNotNull(metrics.getFeaturesUsed());
         assertTrue(metrics.getFeaturesUsed().contains("quantityPreparedKg"));
     }
 
     @Test
-    @DisplayName("Prediction endpoint returns forecast, risk score and recommendation")
+    @DisplayName("Prediction endpoint returns transparent rule-based fallback without fake confidence")
     void testPredictEndpoint() {
         PredictionRequestDTO req = new PredictionRequestDTO();
         req.setEventType("WEDDING");
@@ -84,9 +81,13 @@ class PredictionAndRecommendationTest {
         assertNotNull(pred.getPredictedLeftoverQuantityKg());
         assertTrue(pred.getPredictedLeftoverQuantityKg() > 10.0, "Wedding of 100kg should predict realistic surplus (>10kg)");
         assertTrue(pred.getWasteRiskScore() > 0.0 && pred.getWasteRiskScore() <= 100.0);
-        assertTrue(pred.getConfidenceScore() >= 70.0 && pred.getConfidenceScore() <= 99.0);
+        assertNull(pred.getConfidenceScore(), "Rule-based fallback must have null confidence");
+        assertFalse(pred.getConfidenceAvailable());
+        assertEquals("RULE_BASED_FALLBACK", pred.getModelStatus());
+        assertEquals("LOCAL_RULES", pred.getModelSource());
+        assertTrue(pred.getFallbackUsed());
         assertNotNull(pred.getRecommendation());
-        assertTrue(pred.getRecommendation().contains("ML Forecast"));
+        assertTrue(pred.getRecommendation().contains("Rule-based fallback"));
     }
 
     @Test
@@ -119,11 +120,11 @@ class PredictionAndRecommendationTest {
     }
 
     @Test
-    @DisplayName("Recommendation endpoint calculates real Haversine distance and capacity match")
+    @DisplayName("Recommendation endpoint calculates real Haversine distance for eligible VERIFIED active NGOs")
     void testNgoRecommendations() {
         // Donor in Chennai (Guindy: 13.0067, 80.2023)
-        // NGO 1 in Saidapet (13.0200, 80.2200, ~2.5 km away, capacity 500 kg)
-        // NGO 2 in Tambaram (12.9249, 80.1000, ~14 km away, capacity 100 kg)
+        // NGO 1 in Saidapet (13.0200, 80.2200, ~2.5 km away, capacity 500 kg, VERIFIED, ACTIVE)
+        // NGO 2 in Tambaram (12.9249, 80.1000, ~14 km away, capacity 100 kg, VERIFIED, ACTIVE)
         Ngo ngo1 = Ngo.builder()
                 .id(101L)
                 .ngoName("Saidapet Annapoorna Trust")
@@ -132,6 +133,9 @@ class PredictionAndRecommendationTest {
                 .longitude(80.2200)
                 .capacityKg(500.0)
                 .acceptedFoodTypes(List.of("COOKED_FOOD", "VEG_MEALS"))
+                .verificationStatus("VERIFIED")
+                .accountStatus("ACTIVE")
+                .active(true)
                 .build();
 
         Ngo ngo2 = Ngo.builder()
@@ -141,7 +145,10 @@ class PredictionAndRecommendationTest {
                 .latitude(12.9249)
                 .longitude(80.1000)
                 .capacityKg(100.0)
-                .acceptedFoodTypes(List.of("GROCERIES"))
+                .acceptedFoodTypes(List.of("COOKED_FOOD", "GROCERIES"))
+                .verificationStatus("VERIFIED")
+                .accountStatus("ACTIVE")
+                .active(true)
                 .build();
 
         when(ngoRepository.findAll()).thenReturn(List.of(ngo1, ngo2));
@@ -166,5 +173,73 @@ class PredictionAndRecommendationTest {
         assertTrue(top.getMatchScore() > list.get(1).getMatchScore(), "Closer matching NGO must have higher score");
         assertNotNull(top.getMatchReason());
         assertTrue(top.getMatchReason().contains("km away"));
+    }
+
+    @Test
+    @DisplayName("Strict eligibility filtering: unverified, pending, suspended or incompatible NGOs are excluded")
+    void testStrictNgoEligibilityFiltering() {
+        Ngo unverifiedNgo = Ngo.builder()
+                .id(201L)
+                .ngoName("Unverified Shelter")
+                .latitude(13.0100)
+                .longitude(80.2100)
+                .capacityKg(300.0)
+                .acceptedFoodTypes(List.of("COOKED_FOOD"))
+                .verificationStatus("PENDING") // NOT VERIFIED
+                .accountStatus("ACTIVE")
+                .active(true)
+                .build();
+
+        Ngo suspendedNgo = Ngo.builder()
+                .id(202L)
+                .ngoName("Suspended Trust")
+                .latitude(13.0100)
+                .longitude(80.2100)
+                .capacityKg(300.0)
+                .acceptedFoodTypes(List.of("COOKED_FOOD"))
+                .verificationStatus("VERIFIED")
+                .accountStatus("SUSPENDED") // SUSPENDED
+                .active(false)
+                .build();
+
+        Ngo insufficientCapacityNgo = Ngo.builder()
+                .id(203L)
+                .ngoName("Small Shelter")
+                .latitude(13.0100)
+                .longitude(80.2100)
+                .capacityKg(10.0) // 10kg capacity < 40kg requested
+                .acceptedFoodTypes(List.of("COOKED_FOOD"))
+                .verificationStatus("VERIFIED")
+                .accountStatus("ACTIVE")
+                .active(true)
+                .build();
+
+        Ngo incompatibleCategoryNgo = Ngo.builder()
+                .id(204L)
+                .ngoName("Bakery Only NGO")
+                .latitude(13.0100)
+                .longitude(80.2100)
+                .capacityKg(200.0)
+                .acceptedFoodTypes(List.of("BAKERY")) // BAKERY != COOKED_FOOD
+                .verificationStatus("VERIFIED")
+                .accountStatus("ACTIVE")
+                .active(true)
+                .build();
+
+        when(ngoRepository.findAll()).thenReturn(List.of(
+                unverifiedNgo, suspendedNgo, insufficientCapacityNgo, incompatibleCategoryNgo
+        ));
+
+        RecommendationRequestDTO req = new RecommendationRequestDTO();
+        req.setLatitude(13.0067);
+        req.setLongitude(80.2023);
+        req.setQuantityKg(40.0);
+        req.setCategory("COOKED_FOOD");
+
+        ResponseEntity<List<NgoRecommendationDTO>> resp = recommendationController.getRecommendations(req);
+        assertEquals(HttpStatus.OK, resp.getStatusCode());
+        List<NgoRecommendationDTO> list = resp.getBody();
+        assertNotNull(list);
+        assertTrue(list.isEmpty(), "All ineligible NGOs must be strictly excluded");
     }
 }

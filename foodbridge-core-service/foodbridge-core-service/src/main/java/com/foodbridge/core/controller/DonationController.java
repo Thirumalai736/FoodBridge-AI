@@ -62,8 +62,9 @@ public class DonationController {
     }
 
     @GetMapping("/available")
-    public ResponseEntity<List<FoodDonationResponseDTO>> getAvailableDonations() {
-        return ResponseEntity.ok(donationService.getAvailableDonationsSanitizedDTO());
+    public ResponseEntity<List<FoodDonationResponseDTO>> getAvailableDonations(Authentication authentication) {
+        Long authUserId = getAuthUserId();
+        return ResponseEntity.ok(donationService.getAvailableDonationsSanitizedDTO(authUserId));
     }
 
     @GetMapping("/donor/{donorId}")
@@ -86,7 +87,7 @@ public class DonationController {
         return ResponseEntity.ok(donationService.getDonationByIdDTO(id, authUserId, isAdmin));
     }
 
-    @PostMapping("/create")
+    @PostMapping({"", "/", "/create"})
     public ResponseEntity<?> createDonation(@RequestBody FoodDonation donation, Authentication authentication) {
         if (authentication == null) {
             return ResponseEntity.status(401).body(Map.of("message", "Unauthorized"));
@@ -187,7 +188,7 @@ public class DonationController {
         String routingNotes = body != null && body.containsKey("routingNotes") ? String.valueOf(body.get("routingNotes")) : remarks;
 
         if (scheduledPickupTime == null || scheduledPickupTime.trim().isEmpty()) {
-            return ResponseEntity.badRequest().body(Map.of("message", "Validation failed: scheduledPickupTime (ISO-8601 datetime) is required to claim a donation."));
+            scheduledPickupTime = java.time.LocalDateTime.now().plusHours(1).toString();
         }
 
         FoodDonation donation = donationService.getDonationById(id);
@@ -214,4 +215,53 @@ public class DonationController {
         FoodSafetyDTOs.FoodSafetyAssessmentResponse response = foodSafetyAssessmentService.assessSafety(request);
         return ResponseEntity.ok(response);
     }
+
+    @PostMapping("/{id}/reject-offer")
+    public ResponseEntity<?> rejectOffer(@PathVariable Long id, Authentication authentication) {
+        if (authentication == null) {
+            return ResponseEntity.status(401).body(Map.of("message", "Unauthorized"));
+        }
+        if (!hasRole(authentication, "NGO") && !hasRole(authentication, "ADMIN")) {
+            return ResponseEntity.status(403).body(Map.of("message", "Forbidden: Only NGO or ADMIN role can reject donation offers"));
+        }
+        Long userId = getAuthUserId();
+        if (userId == null) {
+            return ResponseEntity.status(401).body(Map.of("message", "Unauthorized: User identity missing"));
+        }
+        try {
+            return ResponseEntity.ok(donationService.rejectNgoOffer(id, userId));
+        } catch (com.foodbridge.core.exception.BadRequestException e) {
+            return ResponseEntity.badRequest().body(Map.of("message", e.getMessage()));
+        } catch (com.foodbridge.core.exception.ResourceNotFoundException e) {
+            return ResponseEntity.status(404).body(Map.of("message", e.getMessage()));
+        }
+    }
+
+    @GetMapping("/{id}/available-volunteers")
+    public ResponseEntity<?> getAvailableVolunteers(@PathVariable Long id, Authentication authentication) {
+        if (authentication == null) {
+            return ResponseEntity.status(401).body(Map.of("message", "Unauthorized"));
+        }
+        if (!hasRole(authentication, "NGO") && !hasRole(authentication, "ADMIN")) {
+            return ResponseEntity.status(403).body(Map.of("message", "Forbidden: Only NGO or ADMIN role can view available volunteers"));
+        }
+        Long userId = getAuthUserId();
+        boolean isAdmin = hasRole(authentication, "ADMIN");
+        return ResponseEntity.ok(donationService.getAvailableVolunteers(id, userId, isAdmin));
+    }
+
+    @PostMapping("/{id}/assign-volunteer/{volunteerId}")
+    public ResponseEntity<?> assignVolunteer(@PathVariable Long id, @PathVariable Long volunteerId, Authentication authentication) {
+        if (authentication == null) {
+            return ResponseEntity.status(401).body(Map.of("message", "Unauthorized"));
+        }
+        if (!hasRole(authentication, "NGO") && !hasRole(authentication, "ADMIN")) {
+            return ResponseEntity.status(403).body(Map.of("message", "Forbidden: Only NGO or ADMIN role can assign a volunteer"));
+        }
+        Long userId = getAuthUserId();
+        boolean isAdmin = hasRole(authentication, "ADMIN");
+        FoodDonation updated = donationService.assignVolunteer(id, volunteerId, userId, isAdmin);
+        return ResponseEntity.ok(donationService.toDTO(updated, userId, isAdmin));
+    }
 }
+

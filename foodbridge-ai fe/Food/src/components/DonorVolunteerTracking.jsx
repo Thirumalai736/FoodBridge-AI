@@ -40,7 +40,7 @@ export default function DonorVolunteerTracking({ donorHistory }) {
   const [mapFocus, setMapFocus] = useState(0);
   const [notifications, setNotifications] = useState([]);
   const [telemetryTick, setTelemetryTick] = useState(0);
-  const [volunteerCoords, setVolunteerCoords] = useState({ lat: 12.965, lng: 77.589 });
+  const [volunteerCoords, setVolunteerCoords] = useState(null);
   const [trackingData, setTrackingData] = useState(null);
   const [trackingError, setTrackingError] = useState(null);
 
@@ -55,16 +55,35 @@ export default function DonorVolunteerTracking({ donorHistory }) {
         const trackInfo = await api.donations.getTracking(selectedDonationId);
         if (trackInfo) {
           setTrackingData(trackInfo);
-          if (trackInfo.volunteer && trackInfo.volunteer.latitude != null && trackInfo.volunteer.longitude != null) {
-            setVolunteerCoords({ lat: trackInfo.volunteer.latitude, lng: trackInfo.volunteer.longitude });
+          if (trackInfo.volunteer) {
+            setAssignedVolunteer(trackInfo.volunteer);
+          }
+          if (trackInfo.latestLocation && trackInfo.latestLocation.latitude != null && trackInfo.latestLocation.longitude != null) {
+            setVolunteerCoords({
+              lat: trackInfo.latestLocation.latitude,
+              lng: trackInfo.latestLocation.longitude,
+              stale: Boolean(trackInfo.latestLocation.stale),
+              isLive: Boolean(trackInfo.latestLocation.isLive),
+              label: trackInfo.latestLocation.label || (trackInfo.latestLocation.stale ? "Last known profile location" : "Live GPS telemetry")
+            });
+          } else if (trackInfo.volunteer && trackInfo.volunteer.latitude != null && trackInfo.volunteer.longitude != null) {
+            setVolunteerCoords({
+              lat: trackInfo.volunteer.latitude,
+              lng: trackInfo.volunteer.longitude,
+              stale: true,
+              isLive: false,
+              label: "Last known profile location"
+            });
+          } else {
+            setVolunteerCoords(null);
           }
         }
       } catch (e) {
         console.warn("Failed to fetch donation tracking info:", e);
       }
 
-      const volId = detail.assignedVolunteerId || detail.pickup?.volunteerId;
-      if (volId) {
+      const volId = detail.assignedVolunteerId || detail.pickup?.volunteerId || detail.volunteerId;
+      if (volId && !assignedVolunteer) {
         try {
           const vProfile = await api.volunteers.getById(volId);
           if (vProfile) {
@@ -179,35 +198,41 @@ export default function DonorVolunteerTracking({ donorHistory }) {
   }
   const currentDonation = donationDetail || activeDonation;
   const isVolAssigned = Boolean(
-    currentDonation.assignedVolunteerId || currentDonation.volunteerName || currentDonation.pickup?.volunteerId || currentDonation.pickup?.volunteerName
-  ) && currentDonation.status !== "PENDING" && currentDonation.status !== "PENDING_AI_MATCH";
+    trackingData?.volunteer?.name || currentDonation.assignedVolunteerId || currentDonation.volunteerName || currentDonation.pickup?.volunteerId || currentDonation.pickup?.volunteerName
+  ) && currentDonation.status !== "PENDING" && currentDonation.status !== "PENDING_AI_MATCH" && currentDonation.status !== "WAITING_FOR_VOLUNTEER";
   const timelineSteps = [
     { id: 1, label: "Donation Created", key: "CREATED" },
     { id: 2, label: "NGO Accepted", key: "NGO_ACCEPTED" },
     { id: 3, label: "Volunteer Assigned", key: "VOLUNTEER_ASSIGNED" },
-    { id: 4, label: "Volunteer Travelling", key: "TRAVELLING_TO_DONOR" },
-    { id: 5, label: "Volunteer Arrived", key: "ARRIVED_AT_DONOR" },
-    { id: 6, label: "Food Picked Up", key: "FOOD_PICKED_UP" },
-    { id: 7, label: "Travelling to NGO", key: "TRAVELLING_TO_NGO" },
-    { id: 8, label: "Delivered", key: "DELIVERED" }
+    { id: 4, label: "Volunteer Accepted", key: "VOLUNTEER_ACCEPTED" },
+    { id: 5, label: "Travelling to Donor", key: "TRAVELLING_TO_DONOR" },
+    { id: 6, label: "Arrived at Donor", key: "ARRIVED_AT_DONOR" },
+    { id: 7, label: "Food Picked Up", key: "FOOD_PICKED_UP" },
+    { id: 8, label: "Travelling to NGO", key: "TRAVELLING_TO_NGO" },
+    { id: 9, label: "Delivered to NGO", key: "DELIVERED" },
+    { id: 10, label: "Completed", key: "COMPLETED" }
   ];
   const getTimelineStepIndex = () => {
-    const st = currentDonation.status;
-    if (st === "DELIVERED" || st === "COMPLETED") return 8;
-    if (st === "IN_TRANSIT") return 7;
-    if (st === "PICKED_UP") return 6;
-    if (isVolAssigned && st === "ACCEPTED") return 4;
-    if (isVolAssigned) return 3;
-    if (currentDonation.ngoName || currentDonation.claimedByNgoId || st === "NGO_ACCEPTED") return 2;
+    const st = (currentDonation.status || "").toUpperCase();
+    if (st === "COMPLETED") return 10;
+    if (st === "DELIVERED") return 9;
+    if (st === "IN_TRANSIT" || st === "AT_NGO") return 8;
+    if (st === "PICKED_UP") return 7;
+    if (st === "AT_DONOR") return 6;
+    if (st === "EN_ROUTE_TO_DONOR") return 5;
+    if (st === "VOLUNTEER_ACCEPTED") return 4;
+    if (isVolAssigned || st === "VOLUNTEER_ASSIGNED") return 3;
+    if (currentDonation.ngoName || currentDonation.claimedByNgoId || currentDonation.claimedNgoName || st === "NGO_ACCEPTED" || st === "CLAIMED_BY_NGO" || st === "WAITING_FOR_VOLUNTEER") return 2;
     return 1;
   };
   const currentStepIdx = getTimelineStepIndex();
-  const volunteerName = assignedVolunteer?.fullName || currentDonation.volunteerName || currentDonation.pickup?.volunteerName || "Assigned Volunteer";
-  const volunteerPhone = assignedVolunteer?.phone || currentDonation.volunteerPhone || currentDonation.pickup?.volunteerPhone || "N/A";
-  const volunteerVehicle = assignedVolunteer?.vehicleType || "Standard";
-  const volunteerVehicleNo = assignedVolunteer?.vehicleNumber || "Not Assigned";
+  const volunteerName = trackingData?.volunteer?.name || assignedVolunteer?.fullName || currentDonation.volunteerName || currentDonation.pickup?.volunteerName || "Assigned Volunteer";
+  const isPhoneAuthorized = Boolean(trackingData?.volunteer?.phoneAvailable && trackingData?.volunteer?.phone);
+  const volunteerPhone = isPhoneAuthorized ? trackingData.volunteer.phone : (isVolAssigned ? "Phone hidden until courier accepts" : "N/A");
+  const volunteerVehicle = trackingData?.volunteer?.vehicleType || assignedVolunteer?.vehicleType || "Standard";
+  const volunteerVehicleNo = trackingData?.volunteer?.vehicleNumber || assignedVolunteer?.vehicleNumber || "Not Assigned";
   const volunteerRating = assignedVolunteer?.rating || 5.0;
-  const volunteerTrust = assignedVolunteer?.trustScore || 100;
+  const volunteerTrust = trackingData?.volunteer?.trustScore || assignedVolunteer?.trustScore || 100;
   const volunteerDeliveries = assignedVolunteer?.completedDeliveries || 0;
   const volunteerPhoto = assignedVolunteer?.profilePhotoUrl || assignedVolunteer?.imageUrl || null;
   const donorLat = currentDonation.pickup?.donorLat || currentDonation.latitude || currentDonation.lat;
@@ -422,14 +447,14 @@ export default function DonorVolunteerTracking({ donorHistory }) {
                 <div className="space-y-0.5 px-4 border-r border-slate-200/80">
                   <span className="text-[10px] font-extrabold uppercase text-slate-400 block">Estimated Arrival</span>
                   <span className="text-sm font-black text-slate-900 font-mono">
-                    {trackingData?.eta || currentDonation.pickup?.eta || (trackingData?.distanceKm != null ? `~${Math.round(trackingData.distanceKm * 3)} Mins` : "Calculating...")}
+                    {trackingData?.estimatedArrival || trackingData?.eta || currentDonation.pickup?.eta || "ETA unavailable"}
                   </span>
                 </div>
 
                 <div className="space-y-0.5 pl-2">
                   <span className="text-[10px] font-extrabold uppercase text-slate-400 block">Distance Remaining</span>
                   <span className="text-sm font-black text-slate-900 font-mono">
-                    {trackingData?.distanceKm != null ? `${trackingData.distanceKm.toFixed(1)} KM` : (currentDonation.pickup?.distanceRemaining != null ? `${currentDonation.pickup.distanceRemaining} KM` : "Calculating...")}
+                    {trackingData?.distanceRemainingKm != null ? `${Number(trackingData.distanceRemainingKm).toFixed(1)} KM` : (currentDonation.pickup?.distanceRemaining != null ? `${currentDonation.pickup.distanceRemaining} KM` : "Calculating...")}
                   </span>
                 </div>
               </div>
@@ -441,13 +466,20 @@ export default function DonorVolunteerTracking({ donorHistory }) {
     }
             <div className="mt-6 pt-5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2">
-                <a
-      href={`tel:${volunteerPhone}`}
-      className="inline-flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold px-4 py-2.5 rounded-xl shadow-2xs transition-all cursor-pointer"
-    >
-                  <Phone className="w-3.5 h-3.5" />
-                  <span>Call Volunteer</span>
-                </a>
+                {isPhoneAuthorized ? (
+                  <a
+                    href={`tel:${volunteerPhone}`}
+                    className="inline-flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold px-4 py-2.5 rounded-xl shadow-2xs transition-all cursor-pointer"
+                  >
+                    <Phone className="w-3.5 h-3.5" />
+                    <span>Call Volunteer</span>
+                  </a>
+                ) : (
+                  <span className="inline-flex items-center gap-1.5 bg-slate-50 text-slate-500 border border-slate-200 text-xs font-medium px-3.5 py-2.5 rounded-xl font-mono">
+                    <Phone className="w-3.5 h-3.5 text-slate-400" />
+                    <span>{isVolAssigned ? "Phone hidden until courier accepts" : "Phone unavailable"}</span>
+                  </span>
+                )}
 
                 <button
       type="button"
@@ -522,6 +554,8 @@ export default function DonorVolunteerTracking({ donorHistory }) {
       }]}
       donorCoords={{ lat: donorLat, lng: donorLon }}
       donorName={`Donor Pickup: ${currentDonation.foodName}`}
+      volunteerCoords={volunteerCoords}
+      volunteerName={volunteerName}
     />
 
               {
@@ -542,7 +576,9 @@ export default function DonorVolunteerTracking({ donorHistory }) {
                   </div>
                   <div className="flex items-center gap-1.5">
                     <span className="w-2.5 h-2.5 rounded-full bg-blue-500 shrink-0" />
-                    <span className="truncate">Volunteer: {volunteerName} (Moving)</span>
+                    <span className="truncate">
+                      Volunteer: {volunteerName} ({volunteerCoords ? (volunteerCoords.label || (volunteerCoords.isLive ? "Live GPS" : "Last known profile location")) : "Location not shared yet"})
+                    </span>
                   </div>
                   <div className="flex items-center gap-1.5">
                     <span className="w-2.5 h-2.5 rounded-full bg-purple-500 shrink-0" />
@@ -567,37 +603,63 @@ export default function DonorVolunteerTracking({ donorHistory }) {
                 </p>
               </div>
               <span className="text-xs font-extrabold text-emerald-800 bg-emerald-50 border border-emerald-100 px-3 py-1 rounded-full font-mono">
-                Step {currentStepIdx} of 8 Active
+                Step {currentStepIdx} of {timelineSteps.length} Active
               </span>
             </div>
 
             {
       /* Step Timeline Horizontal/Grid */
     }
-            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-3">
+            <div className="grid grid-cols-2 sm:grid-cols-5 lg:grid-cols-10 gap-2">
               {timelineSteps.map((s) => {
-      const isPassed = s.id < currentStepIdx;
-      const isCurrent = s.id === currentStepIdx;
-      return <div
-        key={s.id}
-        className={`p-3 rounded-2xl border transition-all text-center space-y-2 relative ${isCurrent ? "bg-emerald-50/80 border-emerald-500 shadow-2xs" : isPassed ? "bg-slate-50/80 border-slate-200/80" : "bg-slate-50/40 border-slate-100 opacity-60"}`}
-      >
+                const isPassed = s.id < currentStepIdx;
+                const isCurrent = s.id === currentStepIdx;
+                const milestone = (trackingData?.timeline || []).find(
+                  (m) => m && m.status && (
+                    m.status.toUpperCase() === s.key ||
+                    (s.key === "TRAVELLING_TO_DONOR" && m.status.toUpperCase() === "EN_ROUTE_TO_DONOR") ||
+                    (s.key === "ARRIVED_AT_DONOR" && m.status.toUpperCase() === "AT_DONOR") ||
+                    (s.key === "FOOD_PICKED_UP" && m.status.toUpperCase() === "PICKED_UP") ||
+                    (s.key === "TRAVELLING_TO_NGO" && m.status.toUpperCase() === "IN_TRANSIT")
+                  )
+                );
+                const stepTimestamp = milestone?.timestamp
+                  ? new Date(milestone.timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+                  : (isPassed ? "Timestamp unavailable" : null);
+
+                return (
+                  <div
+                    key={s.id}
+                    className={`p-3 rounded-2xl border transition-all text-center space-y-1.5 relative ${isCurrent ? "bg-emerald-50/80 border-emerald-500 shadow-2xs" : isPassed ? "bg-slate-50/80 border-slate-200/80" : "bg-slate-50/40 border-slate-100 opacity-60"}`}
+                  >
                     <div className="flex items-center justify-center">
-                      {isPassed ? <div className="w-6 h-6 rounded-full bg-emerald-600 text-white flex items-center justify-center text-xs">
+                      {isPassed ? (
+                        <div className="w-6 h-6 rounded-full bg-emerald-600 text-white flex items-center justify-center text-xs">
                           <Check className="w-3.5 h-3.5 stroke-[3]" />
-                        </div> : isCurrent ? <div className="w-6 h-6 rounded-full bg-emerald-500 text-white flex items-center justify-center text-xs animate-bounce shadow-3xs">
+                        </div>
+                      ) : isCurrent ? (
+                        <div className="w-6 h-6 rounded-full bg-emerald-500 text-white flex items-center justify-center text-xs animate-bounce shadow-3xs">
                           <span className="font-extrabold text-[11px]">{s.id}</span>
-                        </div> : <div className="w-6 h-6 rounded-full bg-slate-200 text-slate-500 flex items-center justify-center text-xs font-bold font-mono">
+                        </div>
+                      ) : (
+                        <div className="w-6 h-6 rounded-full bg-slate-200 text-slate-500 flex items-center justify-center text-xs font-bold font-mono">
                           {s.id}
-                        </div>}
+                        </div>
+                      )}
                     </div>
                     <p
-        className={`text-[11px] font-extrabold leading-tight ${isCurrent ? "text-emerald-900" : isPassed ? "text-slate-900" : "text-slate-400"}`}
-      >
+                      className={`text-[11px] font-extrabold leading-tight ${isCurrent ? "text-emerald-900" : isPassed ? "text-slate-900" : "text-slate-400"}`}
+                    >
                       {s.label}
                     </p>
-                  </div>;
-    })}
+                    {stepTimestamp && (
+                      <span className="text-[9px] font-mono text-slate-500 block">
+                        {stepTimestamp}
+                      </span>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           </div>
 

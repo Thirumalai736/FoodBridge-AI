@@ -64,6 +64,9 @@ vi.mock("../services/api", () => ({
     notifications: {
       getAll: vi.fn().mockResolvedValue([]),
     },
+    volunteers: {
+      getAvailable: vi.fn().mockResolvedValue([]),
+    },
     admin: {
       getUsers: vi.fn().mockResolvedValue([]),
       getNgoReviewList: vi.fn().mockResolvedValue([]),

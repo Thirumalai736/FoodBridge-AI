@@ -841,7 +841,13 @@ export default function HomePage() {
                   {
     /* High fidelity node overlay components for selected city */
   }
-                  {currentCityInfo && <>
+                  {currentCityInfo && (() => {
+                    const donorX = Number.parseFloat(currentCityInfo.donorLoc.x) || 0;
+                    const donorY = Number.parseFloat(currentCityInfo.donorLoc.y) || 0;
+                    const ngoX = Number.parseFloat(currentCityInfo.ngoLoc.x) || 0;
+                    const ngoY = Number.parseFloat(currentCityInfo.ngoLoc.y) || 0;
+
+                    return <>
                       {
     /* Donor Pin */
   }
@@ -867,16 +873,17 @@ export default function HomePage() {
                       {
     /* Logistics corridor line from donor to NGO */
   }
-                      <svg className="absolute inset-0 w-full h-full pointer-events-none">
+                      <svg className="absolute inset-0 w-full h-full pointer-events-none" viewBox="0 0 100 100" preserveAspectRatio="none">
                         <path
-  d={`M ${currentCityInfo.donorLoc.x} ${currentCityInfo.donorLoc.y} Q 50 50 ${currentCityInfo.ngoLoc.x} ${currentCityInfo.ngoLoc.y}`}
+  d={`M ${donorX} ${donorY} Q 50 50 ${ngoX} ${ngoY}`}
   fill="none"
   stroke="#F59E0B"
   strokeWidth="1.5"
   strokeDasharray="3 3"
 />
                       </svg>
-                    </>}
+                    </>;
+                  })()}
 
                   <span className="absolute text-[8px] font-mono text-emerald-700 right-3 bottom-3 border border-[#22C55E]/25 rounded px-2.5 bg-white py-1">
                     🟢 {currentCityInfo.name} Live Gateway Active

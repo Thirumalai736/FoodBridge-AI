@@ -8,7 +8,7 @@ CREATE TABLE IF NOT EXISTS fb_users (
     full_name VARCHAR(120),
     email VARCHAR(160) NOT NULL UNIQUE,
     password VARCHAR(255) NOT NULL,
-    role VARCHAR(20) NOT NULL,
+    role ENUM('donor','ngo','volunteer','admin') NOT NULL,
     phone VARCHAR(20),
     vehicle_type VARCHAR(30),
     vehicle_number VARCHAR(30),

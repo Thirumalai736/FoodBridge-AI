@@ -30,6 +30,24 @@ public class TokenIntrospectionResult {
         return r;
     }
 
+    public static TokenIntrospectionResult internalAuthFailure(String error) {
+        TokenIntrospectionResult r = new TokenIntrospectionResult();
+        r.valid = false;
+        r.active = false;
+        r.status = "INTERNAL_AUTH_FAILURE";
+        r.error = error;
+        return r;
+    }
+
+    public static TokenIntrospectionResult clientError(int statusCode, String error) {
+        TokenIntrospectionResult r = new TokenIntrospectionResult();
+        r.valid = false;
+        r.active = false;
+        r.status = "CLIENT_ERROR_" + statusCode;
+        r.error = error;
+        return r;
+    }
+
     public boolean isValid() {
         return valid;
     }

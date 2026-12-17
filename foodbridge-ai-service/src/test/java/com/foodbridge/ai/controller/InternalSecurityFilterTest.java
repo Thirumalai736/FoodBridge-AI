@@ -12,7 +12,7 @@ import org.springframework.mock.web.MockHttpServletResponse;
 
 import java.io.IOException;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class InternalSecurityFilterTest {
@@ -76,5 +76,14 @@ class InternalSecurityFilterTest {
         filter.doFilter(req, res, chain);
 
         verify(chain, times(1)).doFilter(req, res);
+    }
+
+    @Test
+    @DisplayName("Startup throws IllegalStateException if INTERNAL_SERVICE_SECRET is missing or < 32 chars")
+    void testStartupValidationFailsOnShortOrMissingSecret() {
+        assertThrows(IllegalStateException.class, () -> new InternalSecurityFilter(null));
+        assertThrows(IllegalStateException.class, () -> new InternalSecurityFilter(""));
+        assertThrows(IllegalStateException.class, () -> new InternalSecurityFilter("   "));
+        assertThrows(IllegalStateException.class, () -> new InternalSecurityFilter("short_key_12345"));
     }
 }

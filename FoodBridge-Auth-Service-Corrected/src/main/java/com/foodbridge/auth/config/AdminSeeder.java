@@ -91,7 +91,7 @@ public class AdminSeeder implements CommandLineRunner {
         }
         if (!authorizedNgoRepository.existsByRegistrationNumberIgnoreCase("NGO-10004")) {
             authorizedNgoRepository.save(new AuthorizedNgo(
-                "NGO-100004",
+                "NGO-10004",
                 "Community Food Care",
                 "Suthan SV",
                 "sakthiprabu0706@gmail.com",

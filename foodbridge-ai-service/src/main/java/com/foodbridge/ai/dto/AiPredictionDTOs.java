@@ -10,7 +10,7 @@ public class AiPredictionDTOs {
         private String eventType;
         private Integer guestCount;
         private Double quantityPreparedKg;
-        private String unit; // KG, Pieces, Litres, Packets
+        private String unit;
         private String foodCategory;
         private String mealType;
         private String dayOfWeek;
@@ -47,9 +47,11 @@ public class AiPredictionDTOs {
         private Double predictedLeftoverQuantityKg;
         private Double wasteRiskScore;
         private Double confidenceScore;
+        private Boolean confidenceAvailable;
         private String recommendation;
         private String modelVersion;
-        private String modelStatus; // DEMO_BOOTSTRAP, TRAINED, INSUFFICIENT_DATA, RULE_BASED_FALLBACK
+        private String modelStatus; // DEMO_BOOTSTRAP, TRAINED_REAL_DATA, INSUFFICIENT_REAL_DATA, RULE_BASED_FALLBACK
+        private String modelSource; // SYNTHETIC_DEMO_DATA, REAL_COMPLETED_OUTCOMES, LOCAL_RULES
         private boolean fallbackUsed;
         private ModelMetricsDTO modelMetrics;
         private LocalDateTime predictedAt;
@@ -65,6 +67,10 @@ public class AiPredictionDTOs {
         public Double getConfidenceScore() { return confidenceScore; }
         public void setConfidenceScore(Double confidenceScore) { this.confidenceScore = confidenceScore; }
 
+        public Boolean getConfidenceAvailable() { return confidenceAvailable; }
+        public Boolean isConfidenceAvailable() { return Boolean.TRUE.equals(confidenceAvailable); }
+        public void setConfidenceAvailable(Boolean confidenceAvailable) { this.confidenceAvailable = confidenceAvailable; }
+
         public String getRecommendation() { return recommendation; }
         public void setRecommendation(String recommendation) { this.recommendation = recommendation; }
 
@@ -73,6 +79,9 @@ public class AiPredictionDTOs {
 
         public String getModelStatus() { return modelStatus; }
         public void setModelStatus(String modelStatus) { this.modelStatus = modelStatus; }
+
+        public String getModelSource() { return modelSource; }
+        public void setModelSource(String modelSource) { this.modelSource = modelSource; }
 
         public boolean isFallbackUsed() { return fallbackUsed; }
         public void setFallbackUsed(boolean fallbackUsed) { this.fallbackUsed = fallbackUsed; }
@@ -87,6 +96,8 @@ public class AiPredictionDTOs {
     public static class ModelMetricsDTO {
         private String modelVersion;
         private String modelStatus;
+        private String modelSource;
+        private String metricsType; // DEMO_METRICS, TEST_SET_EVALUATION
         private String algorithm;
         private Double rSquared;
         private Double maeKg;
@@ -106,6 +117,12 @@ public class AiPredictionDTOs {
 
         public String getModelStatus() { return modelStatus; }
         public void setModelStatus(String modelStatus) { this.modelStatus = modelStatus; }
+
+        public String getModelSource() { return modelSource; }
+        public void setModelSource(String modelSource) { this.modelSource = modelSource; }
+
+        public String getMetricsType() { return metricsType; }
+        public void setMetricsType(String metricsType) { this.metricsType = metricsType; }
 
         public String getAlgorithm() { return algorithm; }
         public void setAlgorithm(String algorithm) { this.algorithm = algorithm; }
@@ -144,25 +161,60 @@ public class AiPredictionDTOs {
     }
 
     public static class ActualOutcomeRequest {
+        private String outcomeReference;
+        private Long donationId;
         private String eventType;
         private Integer guestCount;
+        private Integer expectedAttendees;
+        private Integer actualAttendees;
         private Double quantityPreparedKg;
+        private Double preparedQuantityKg;
         private String foodCategory;
         private String mealType;
         private String dayOfWeek;
         private Double actualSurplusKg;
+        private Double actualLeftoverQuantity;
+        private Double actualLeftoverKg;
         private Long donorId;
+        private LocalDateTime completionTimestamp;
 
         public ActualOutcomeRequest() {}
+
+        public String getOutcomeReference() {
+            if (outcomeReference != null && !outcomeReference.isBlank()) return outcomeReference;
+            if (donationId != null) return String.valueOf(donationId);
+            return null;
+        }
+        public void setOutcomeReference(String outcomeReference) { this.outcomeReference = outcomeReference; }
+
+        public Long getDonationId() { return donationId; }
+        public void setDonationId(Long donationId) { this.donationId = donationId; }
 
         public String getEventType() { return eventType; }
         public void setEventType(String eventType) { this.eventType = eventType; }
 
-        public Integer getGuestCount() { return guestCount; }
+        public Integer getGuestCount() {
+            return guestCount != null ? guestCount : expectedAttendees;
+        }
         public void setGuestCount(Integer guestCount) { this.guestCount = guestCount; }
 
-        public Double getQuantityPreparedKg() { return quantityPreparedKg; }
+        public Integer getExpectedAttendees() {
+            return expectedAttendees != null ? expectedAttendees : guestCount;
+        }
+        public void setExpectedAttendees(Integer expectedAttendees) { this.expectedAttendees = expectedAttendees; }
+
+        public Integer getActualAttendees() { return actualAttendees; }
+        public void setActualAttendees(Integer actualAttendees) { this.actualAttendees = actualAttendees; }
+
+        public Double getQuantityPreparedKg() {
+            return quantityPreparedKg != null ? quantityPreparedKg : preparedQuantityKg;
+        }
         public void setQuantityPreparedKg(Double quantityPreparedKg) { this.quantityPreparedKg = quantityPreparedKg; }
+
+        public Double getPreparedQuantityKg() {
+            return preparedQuantityKg != null ? preparedQuantityKg : quantityPreparedKg;
+        }
+        public void setPreparedQuantityKg(Double preparedQuantityKg) { this.preparedQuantityKg = preparedQuantityKg; }
 
         public String getFoodCategory() { return foodCategory; }
         public void setFoodCategory(String foodCategory) { this.foodCategory = foodCategory; }
@@ -173,11 +225,24 @@ public class AiPredictionDTOs {
         public String getDayOfWeek() { return dayOfWeek; }
         public void setDayOfWeek(String dayOfWeek) { this.dayOfWeek = dayOfWeek; }
 
-        public Double getActualSurplusKg() { return actualSurplusKg; }
+        public Double getActualSurplusKg() {
+            if (actualSurplusKg != null) return actualSurplusKg;
+            if (actualLeftoverKg != null) return actualLeftoverKg;
+            return actualLeftoverQuantity;
+        }
         public void setActualSurplusKg(Double actualSurplusKg) { this.actualSurplusKg = actualSurplusKg; }
+
+        public Double getActualLeftoverQuantity() { return getActualSurplusKg(); }
+        public void setActualLeftoverQuantity(Double actualLeftoverQuantity) { this.actualLeftoverQuantity = actualLeftoverQuantity; }
+
+        public Double getActualLeftoverKg() { return getActualSurplusKg(); }
+        public void setActualLeftoverKg(Double actualLeftoverKg) { this.actualLeftoverKg = actualLeftoverKg; }
 
         public Long getDonorId() { return donorId; }
         public void setDonorId(Long donorId) { this.donorId = donorId; }
+
+        public LocalDateTime getCompletionTimestamp() { return completionTimestamp; }
+        public void setCompletionTimestamp(LocalDateTime completionTimestamp) { this.completionTimestamp = completionTimestamp; }
     }
 
     public static class ActualOutcomeResponse {

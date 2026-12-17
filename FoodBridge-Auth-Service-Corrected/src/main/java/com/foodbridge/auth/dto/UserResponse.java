@@ -56,7 +56,30 @@ public class UserResponse {
 		r.ngoVerificationStatus = u.getNgoVerificationStatus();
 		r.certificateUrl = u.getCertificateUrl();
 		r.createdAt = u.getCreatedAt();
+		r.isAvailable = u.getIsAvailable() != null ? u.getIsAvailable() : true;
+		r.availability = r.isAvailable;
 		return r;
+	}
+
+	private Boolean isAvailable;
+	private Boolean availability;
+
+	public Boolean getIsAvailable() {
+		return isAvailable;
+	}
+
+	public void setIsAvailable(Boolean isAvailable) {
+		this.isAvailable = isAvailable;
+		this.availability = isAvailable;
+	}
+
+	public Boolean getAvailability() {
+		return availability;
+	}
+
+	public void setAvailability(Boolean availability) {
+		this.availability = availability;
+		this.isAvailable = availability;
 	}
 
 	public Long getId() {

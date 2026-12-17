@@ -40,26 +40,38 @@ export default function VolunteerActiveDeliveryWorkflow({
   const [geoPermissionState, setGeoPermissionState] = useState("prompt");
   const [speed, setSpeed] = useState(pickup.speed || 0);
 
-  useEffect(() => {
-    if ("geolocation" in navigator) {
-      navigator.geolocation.getCurrentPosition(
-        (pos) => {
-          setGeoPermissionState("granted");
-          setLiveLat(pos.coords.latitude);
-          setLiveLon(pos.coords.longitude);
-        },
-        (err) => {
-          if (err.code === err.PERMISSION_DENIED) {
-            setGeoPermissionState("denied");
-          }
-        },
-        { enableHighAccuracy: true, timeout: 5000 }
-      );
-    }
-  }, []);
   const currentPickupStatus = pickup.status || pickup.pickupStatus || "";
   const isPickedUp = currentPickupStatus === "PICKED_UP" || currentPickupStatus === "IN_TRANSIT";
   const isDelivered = currentPickupStatus === "AT_NGO" || currentPickupStatus === "DELIVERED" || currentPickupStatus === "COMPLETED";
+
+  useEffect(() => {
+    if (!("geolocation" in navigator)) {
+      setGeoPermissionState("denied");
+      return;
+    }
+    if (isDelivered) return;
+
+    const watchId = navigator.geolocation.watchPosition(
+      (pos) => {
+        setGeoPermissionState("granted");
+        setLiveLat(pos.coords.latitude);
+        setLiveLon(pos.coords.longitude);
+        if (pos.coords.speed != null && !isNaN(pos.coords.speed)) {
+          setSpeed(Math.round(pos.coords.speed * 3.6));
+        }
+      },
+      (err) => {
+        if (err.code === err.PERMISSION_DENIED) {
+          setGeoPermissionState("denied");
+        }
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 3000 }
+    );
+
+    return () => {
+      navigator.geolocation.clearWatch(watchId);
+    };
+  }, [isDelivered]);
   const targetLat = isPickedUp ? ngoLat : donorLat;
   const targetLon = isPickedUp ? ngoLon : donorLon;
   const targetName = isPickedUp ? pickup.ngoName || "NGO Recipient Shelter" : "Donor Food Collection Site";
@@ -74,17 +86,17 @@ export default function VolunteerActiveDeliveryWorkflow({
   const [showInspectionModal, setShowInspectionModal] = useState(false);
   const [submittingInspection, setSubmittingInspection] = useState(false);
   const [inspectionData, setInspectionData] = useState({
-    foodName: pickup.foodName || "Not provided",
-    foodQuantityKg: 15,
-    foodCategory: "VEG_MEALS",
+    foodName: pickup.foodName || "",
+    foodQuantityKg: pickup.quantityKg || pickup.quantity || "",
+    foodCategory: pickup.foodCategory || pickup.category || "",
     packagingCondition: "EXCELLENT",
     temperatureCondition: "WARM",
     packagingType: "PROPER",
     foodAppearance: "FRESH",
-    remarks: "Inspected at donor location. Temperature, seal integrity, and visual quality verified safe.",
-    imageUrl: "",
-    aiFreshnessScore: 96,
-    verificationStatus: "SAFE"
+    remarks: "",
+    imageUrl: pickup.imageUrl || "",
+    aiFreshnessScore: null,
+    verificationStatus: null
   });
   const mapContainerRef = useRef(null);
   const leafletMapRef = useRef(null);
@@ -115,7 +127,7 @@ export default function VolunteerActiveDeliveryWorkflow({
       api.pickups.updateTracking(pickup.id, {
         latitude: liveLat,
         longitude: liveLon,
-        trackingStatus: isPickedUp ? "EN_ROUTE_TO_NGO" : "EN_ROUTE_TO_DONOR",
+        trackingStatus: isPickedUp ? "IN_TRANSIT" : "EN_ROUTE_TO_DONOR",
         speed,
         distanceRemaining: dist,
         eta: etaText
@@ -196,16 +208,30 @@ export default function VolunteerActiveDeliveryWorkflow({
       map.fitBounds(bounds, { padding: [30, 30] });
     }
   }, [liveLat, liveLon, targetLat, targetLon, donorLat, donorLon, ngoLat, ngoLon]);
-  const handleManualCheckInDonor = () => {
+  const handleManualCheckInDonor = async () => {
     setManualArrivalCheckedIn(true);
+    try {
+      const targetDonationId = pickup.donationId || pickup.pickupId || pickup.id;
+      await api.pickups.updateStatus(targetDonationId, "AT_DONOR", "Courier arrived at donor location.");
+      onRefresh();
+    } catch (e) {
+      console.warn("Could not update backend status to AT_DONOR:", e);
+    }
     setFeedback({
       type: "success",
       message: "✓ Manual On-Site Arrival Confirmed at Donor Site. Food Inspection Form is unlocked."
     });
     setTimeout(() => setFeedback(null), 3500);
   };
-  const handleManualCheckInNgo = () => {
+  const handleManualCheckInNgo = async () => {
     setManualNgoArrivalCheckedIn(true);
+    try {
+      const targetDonationId = pickup.donationId || pickup.pickupId || pickup.id;
+      await api.pickups.updateStatus(targetDonationId, "AT_NGO", "Courier arrived at NGO shelter depot.");
+      onRefresh();
+    } catch (e) {
+      console.warn("Could not update backend status to AT_NGO:", e);
+    }
     setFeedback({
       type: "success",
       message: "✓ Manual On-Site Arrival Confirmed at NGO Shelter. Delivery confirmation unlocked."
@@ -227,42 +253,62 @@ export default function VolunteerActiveDeliveryWorkflow({
         packagingType: inspectionData.packagingType,
         foodAppearance: inspectionData.foodAppearance,
         remarks: inspectionData.remarks,
-        imageUrl: inspectionData.imageUrl,
-        aiFreshnessScore: inspectionData.aiFreshnessScore,
-        verificationStatus: inspectionData.verificationStatus
+        imageUrl: inspectionData.imageUrl
       });
       setInspectionReport(rep);
       setShowInspectionModal(false);
       setSubmittingInspection(false);
-      setFeedback({
-        type: "success",
-        message: "\u{1F4CB} Inspection Report Submitted & Dispatched to NGO! You can now start pickup."
-      });
+      if (rep.verificationStatus === "UNSAFE" || rep.overallStatus === "FAILED") {
+        setFeedback({
+          type: "error",
+          message: "⚠️ Food Safety Inspection FAILED! This food is unsafe and cannot be collected. Delivery halted."
+        });
+      } else if (rep.verificationStatus === "REQUIRES_REVIEW" || rep.requiresReview) {
+        setFeedback({
+          type: "warning",
+          message: "⚠️ Food Safety Inspection requires secondary NGO review before pickup can proceed."
+        });
+      } else {
+        setFeedback({
+          type: "success",
+          message: "📋 Inspection Report Submitted & Approved! You can now confirm pickup."
+        });
+      }
       onRefresh();
-      setTimeout(() => setFeedback(null), 4e3);
+      setTimeout(() => setFeedback(null), 5000);
     } catch (err) {
       setSubmittingInspection(false);
       setFeedback({ type: "error", message: "Inspection submission error: " + err.message });
-      setTimeout(() => setFeedback(null), 4e3);
+      setTimeout(() => setFeedback(null), 4000);
     }
   };
   const handleConfirmPickupHandover = async () => {
+    if (!inspectionReport || inspectionReport.verificationStatus !== "SAFE") {
+      setFeedback({
+        type: "error",
+        message: "Cannot pickup: Food safety inspection must be approved with SAFE status first."
+      });
+      setTimeout(() => setFeedback(null), 4000);
+      return;
+    }
     try {
-      await api.pickups.updateStatus(pickup.id, "PICKED_UP", "Food inspected and loaded into courier container.");
+      const targetDonationId = pickup.donationId || pickup.pickupId || pickup.id;
+      await api.pickups.updateStatus(targetDonationId, "PICKED_UP", "Food inspected and loaded into courier container.");
       setFeedback({
         type: "success",
-        message: "\u{1F4E6} Food Pickup Confirmed! Navigation route auto-switched to NGO shelter."
+        message: "📦 Food Pickup Confirmed! Navigation route auto-switched to NGO shelter."
       });
       onRefresh();
-      setTimeout(() => setFeedback(null), 4e3);
+      setTimeout(() => setFeedback(null), 4000);
     } catch (e) {
       setFeedback({ type: "error", message: "Pickup confirmation failed: " + e.message });
-      setTimeout(() => setFeedback(null), 4e3);
+      setTimeout(() => setFeedback(null), 4000);
     }
   };
   const handleCompleteDelivery = async () => {
     try {
-      await api.pickups.updateStatus(pickup.id, "AT_NGO", "Volunteer arrived at NGO shelter depot.");
+      const targetDonationId = pickup.donationId || pickup.pickupId || pickup.id;
+      await api.pickups.updateStatus(targetDonationId, "AT_NGO", "Volunteer arrived at NGO shelter depot.");
       setFeedback({
         type: "success",
         message: "Arrived at NGO Shelter! NGO manager can now confirm receipt & delivery."

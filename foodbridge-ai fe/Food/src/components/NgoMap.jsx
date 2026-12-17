@@ -43,7 +43,9 @@ export default function NgoMap({
   ngos = [],
   recommendedNgos = [],
   donorCoords = null,
-  donorName = "Your Location"
+  donorName = "Your Location",
+  volunteerCoords = null,
+  volunteerName = "Volunteer Courier"
 }) {
   const [mapEngine, setMapEngine] = useState(hasValidKey ? "google" : "osm");
   useEffect(() => {
@@ -86,6 +88,7 @@ export default function NgoMap({
   const [showDonorInfo, setShowDonorInfo] = useState(false);
 
   const validDonorCoords = normalizeCoordinates(donorCoords);
+  const validVolunteerCoords = normalizeCoordinates(volunteerCoords);
   const safeNgos = Array.isArray(ngos) ? ngos : [];
   const normalizedNgos = safeNgos
     .map((ngo) => {
@@ -174,6 +177,19 @@ export default function NgoMap({
       L.marker([validDonorCoords.lat, validDonorCoords.lng], { icon: donorIcon }).addTo(map).bindPopup(donorPopupHtml);
     }
 
+    if (validVolunteerCoords && Number.isFinite(validVolunteerCoords.lat) && Number.isFinite(validVolunteerCoords.lng)) {
+      const volunteerIcon = createCustomIcon("#3b82f6", "\u{1F6F5}", true);
+      const volunteerPopupHtml = `
+        <div style="font-family: system-ui, sans-serif; padding: 4px; min-width: 150px; color: #1e293b;">
+          <div style="font-weight: 800; font-size: 13px; margin-bottom: 2px; color: #0f172a;">
+            \u{1F6F5} ${volunteerName}
+          </div>
+          <div style="font-size: 10px; color: #2563eb; font-weight: 600;">Active Courier Location</div>
+        </div>
+      `;
+      L.marker([validVolunteerCoords.lat, validVolunteerCoords.lng], { icon: volunteerIcon }).addTo(map).bindPopup(volunteerPopupHtml);
+    }
+
     normalizedNgos.forEach((ngo) => {
       if (!Number.isFinite(ngo.lat) || !Number.isFinite(ngo.lng)) return;
       const isRecommended = recommendedIds2.has(ngo.id);
@@ -227,7 +243,7 @@ export default function NgoMap({
         leafletMapRef.current = null;
       }
     };
-  }, [centerLat, centerLng, initialZoom, validDonorCoords, normalizedNgos, safeRecommended, donorName, mapEngine]);
+  }, [centerLat, centerLng, initialZoom, validDonorCoords, validVolunteerCoords, normalizedNgos, safeRecommended, donorName, volunteerName, mapEngine]);
 
   return <div className="w-full rounded-2xl overflow-hidden border border-slate-200 shadow-3xs bg-slate-50 relative flex flex-col">
       {
@@ -268,6 +284,12 @@ export default function NgoMap({
           <div ref={mapContainerRef} className="w-full h-[400px] z-10" id="osm-ngo-matching-map" />
 
           <div className="absolute bottom-4 left-4 bg-white/95 backdrop-blur-xs border border-slate-200/80 rounded-xl p-3 shadow-xs text-[10px] text-slate-600 font-sans flex flex-col gap-2 pointer-events-none z-1000">
+            {validVolunteerCoords && (
+              <div className="flex items-center gap-2">
+                <div className="w-2.5 h-2.5 rounded-full bg-[#3b82f6]" />
+                <span className="font-bold text-slate-700">Volunteer Courier (🛵)</span>
+              </div>
+            )}
             <div className="flex items-center gap-2">
               <div className="w-2.5 h-2.5 rounded-full bg-[#ef4444]" />
               <span className="font-bold text-slate-700">Donor Location (Star)</span>
@@ -308,6 +330,16 @@ export default function NgoMap({
                 >
                   <Pin background="#ef4444" glyphColor="#ffffff" scale={1.2}>
                     ★
+                  </Pin>
+                </AdvancedMarker>
+              )}
+
+              {validVolunteerCoords && Number.isFinite(validVolunteerCoords.lat) && Number.isFinite(validVolunteerCoords.lng) && (
+                <AdvancedMarker
+                  position={{ lat: validVolunteerCoords.lat, lng: validVolunteerCoords.lng }}
+                >
+                  <Pin background="#3b82f6" glyphColor="#ffffff" scale={1.2}>
+                    🛵
                   </Pin>
                 </AdvancedMarker>
               )}

@@ -11,5 +11,6 @@ public interface FoodDonationRepository extends MongoRepository<FoodDonation, Lo
 
     List<FoodDonation> findByDonorId(Long donorId);
     List<FoodDonation> findByStatus(String status);
+    List<FoodDonation> findByStatusIn(List<String> statuses);
     List<FoodDonation> findByClaimedNgoId(Long claimedNgoId);
 }

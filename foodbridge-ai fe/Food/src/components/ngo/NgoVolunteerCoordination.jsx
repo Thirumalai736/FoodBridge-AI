@@ -30,7 +30,7 @@ export default function NgoVolunteerCoordination({
   onAssignVolunteer
 }) {
   const activePickups = myPickups.filter(
-    (p) => p.pickupStatus !== "COMPLETED"
+    (p) => p && p.pickupStatus !== "COMPLETED" && p.status !== "COMPLETED" && p.pickupStatus !== "EXPIRED" && p.status !== "EXPIRED" && p.pickupStatus !== "REJECTED" && p.status !== "REJECTED"
   );
   const [selectedPickupId, setSelectedPickupId] = useState(
     activePickups.length > 0 ? activePickups[0].id : null
@@ -104,22 +104,29 @@ export default function NgoVolunteerCoordination({
     if (!activePickup) return;
     const nowStr = (/* @__PURE__ */ new Date()).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
     const isVolAssigned2 = Boolean(activePickup.volunteerId || activePickup.volunteerName);
-    const st = activePickup.pickupStatus;
+    const st = (activePickup.pickupStatus || activePickup.status || "").toUpperCase();
+    const donSt = (donationDetail?.status || "").toUpperCase();
     const newNotes = [
       { id: "1", time: nowStr, text: `Claimed donation lot #${activePickup.donationId} accepted by NGO.`, icon: "ngo" }
     ];
     if (isVolAssigned2) {
-      newNotes.push({ id: "2", time: nowStr, text: `Volunteer ${activePickup.volunteerName || assignedVolunteer?.fullName || "Rahul Kumar"} assigned to pickup.`, icon: "assigned" });
-      newNotes.push({ id: "3", time: nowStr, text: `Volunteer accepted donation dispatch task.`, icon: "accepted" });
-      newNotes.push({ id: "4", time: nowStr, text: `Volunteer is travelling to donor location.`, icon: "travelling" });
+      newNotes.push({ id: "2", time: nowStr, text: `Volunteer ${activePickup.volunteerName || assignedVolunteer?.fullName || "Courier"} assigned to pickup.`, icon: "assigned" });
+      const isAccepted = st === "ACCEPTED" || st === "VOLUNTEER_ACCEPTED" || donSt === "VOLUNTEER_ACCEPTED" || donSt === "EN_ROUTE_TO_DONOR" || donSt === "AT_DONOR" || donSt === "PICKED_UP" || donSt === "IN_TRANSIT" || donSt === "AT_NGO" || donSt === "DELIVERED" || donSt === "COMPLETED";
+      if (isAccepted) {
+        newNotes.push({ id: "3", time: nowStr, text: `Volunteer accepted donation dispatch task.`, icon: "accepted" });
+      }
+      const isEnRoute = st === "EN_ROUTE_TO_DONOR" || donSt === "EN_ROUTE_TO_DONOR" || donSt === "AT_DONOR" || donSt === "PICKED_UP" || donSt === "IN_TRANSIT";
+      if (isEnRoute) {
+        newNotes.push({ id: "4", time: nowStr, text: `Volunteer is travelling to donor location.`, icon: "travelling" });
+      }
     }
-    if (st === "PICKED_UP" || st === "DELIVERED" || donationDetail?.status === "PICKED_UP" || donationDetail?.status === "IN_TRANSIT") {
+    if (st === "PICKED_UP" || st === "DELIVERED" || donSt === "PICKED_UP" || donSt === "IN_TRANSIT" || donSt === "AT_NGO" || donSt === "DELIVERED" || donSt === "COMPLETED") {
       newNotes.push({ id: "5", time: nowStr, text: `Volunteer reached donor venue.`, icon: "arrived" });
       newNotes.push({ id: "6", time: nowStr, text: `On-site food quality inspection completed & verified safe.`, icon: "inspected" });
       newNotes.push({ id: "7", time: nowStr, text: `Food picked up and stored in cold-chain container.`, icon: "pickup" });
       newNotes.push({ id: "8", time: nowStr, text: `Volunteer is travelling to NGO shelter depot.`, icon: "transit" });
     }
-    if (st === "DELIVERED") {
+    if (st === "DELIVERED" || st === "AT_NGO" || donSt === "AT_NGO" || donSt === "DELIVERED" || donSt === "COMPLETED") {
       newNotes.push({ id: "9", time: nowStr, text: `Volunteer reached NGO depot.`, icon: "ngo_arrived" });
       newNotes.push({ id: "10", time: nowStr, text: `Waiting for NGO delivery receipt confirmation.`, icon: "waiting" });
     }
@@ -209,15 +216,16 @@ export default function NgoVolunteerCoordination({
     { id: 12, label: "Delivery Completed" }
   ];
   const getTimelineStepIndex = () => {
-    const st = activePickup.pickupStatus;
-    const donSt = donationDetail?.status;
-    if (st === "DELIVERED" || donSt === "COMPLETED") return 12;
-    if (st === "DELIVERED") return 11;
-    if (st === "PICKED_UP" || donSt === "IN_TRANSIT") return 10;
-    if (donSt === "PICKED_UP") return 9;
-    if (safetyInspection || donSt === "PICKED_UP") return 8;
-    if (isVolAssigned && (st === "ACCEPTED" || st === "PENDING")) return 6;
-    if (isVolAssigned) return 5;
+    const st = (activePickup.pickupStatus || activePickup.status || "").toUpperCase();
+    const donSt = (donationDetail?.status || "").toUpperCase();
+    if (st === "COMPLETED" || donSt === "COMPLETED") return 12;
+    if (st === "DELIVERED" || donSt === "DELIVERED" || st === "AT_NGO" || donSt === "AT_NGO") return 11;
+    if (st === "IN_TRANSIT" || donSt === "IN_TRANSIT") return 10;
+    if (st === "PICKED_UP" || donSt === "PICKED_UP") return 9;
+    if (safetyInspection) return 8;
+    if (st === "AT_DONOR" || donSt === "AT_DONOR") return 7;
+    if (st === "EN_ROUTE_TO_DONOR" || donSt === "EN_ROUTE_TO_DONOR") return 6;
+    if (st === "ACCEPTED" || donSt === "VOLUNTEER_ACCEPTED") return 5;
     if (isVolAssigned) return 4;
     return 3;
   };

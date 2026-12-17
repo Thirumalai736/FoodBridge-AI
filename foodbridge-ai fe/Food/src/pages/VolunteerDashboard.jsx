@@ -38,11 +38,17 @@ export default function VolunteerDashboard() {
   const [activeTab, setActiveTab] = useState("dashboard");
   const [loading, setLoading] = useState(true);
   const [pickupsList, setPickupsList] = useState([]);
+  const safePickups = Array.isArray(pickupsList) ? pickupsList : [];
+  const activeRuns = safePickups.filter((p) => p && p.pickupStatus !== "COMPLETED");
+  const pastRuns = safePickups.filter((p) => p && p.pickupStatus === "COMPLETED");
+  const activeRun = activeRuns.length > 0 ? activeRuns[0] : null;
   const [volunteerProfile, setVolunteerProfile] = useState(null);
   const [feedback, setFeedback] = useState(null);
   const [showSelfieModal, setShowSelfieModal] = useState(false);
   const [isAvailable, setIsAvailable] = useState(true);
   const [pendingRequest, setPendingRequest] = useState(null);
+  const [isAccepting, setIsAccepting] = useState(false);
+  const [isRejecting, setIsRejecting] = useState(false);
   const [showInspectionModal, setShowInspectionModal] = useState(false);
   const [inspectionData, setInspectionData] = useState({
     foodName: "",
@@ -63,6 +69,7 @@ export default function VolunteerDashboard() {
   const [isVerified, setIsVerified] = useState(() => {
     return localStorage.getItem("foodbridge_volunteer_verified") === "true";
   });
+  const isCourierVerified = isVerified || (user?.status === "ACTIVE") || (volunteerProfile?.verificationStatus === "VERIFIED");
   const [showScanner, setShowScanner] = useState(false);
   const [videoStream, setVideoStream] = useState(null);
   const [capturedPhoto, setCapturedPhoto] = useState(null);
@@ -106,11 +113,22 @@ export default function VolunteerDashboard() {
     const cleanRole = normalizeRole(user?.role);
     if (!user || (cleanRole !== "VOLUNTEER" && cleanRole !== "ADMIN")) return;
     api.volunteerAssignments.getMyPending().then((data) => {
-      if (data) {
-        setPendingRequest({
-          ...data,
-          remainingSeconds: data.remainingSeconds ?? 120
-        });
+      if (data && (data.id || data.pickupId || data.donationId) && (data.status === "PENDING" || data.status === "OFFERED")) {
+        const remaining = data.remainingSeconds != null
+          ? Number(data.remainingSeconds)
+          : (data.expiresAt ? Math.max(0, Math.floor((new Date(data.expiresAt).getTime() - Date.now()) / 1000)) : 100);
+        if (remaining > 0) {
+          setPendingRequest((prev) => {
+            return {
+              ...data,
+              remainingSeconds: prev && (prev.id === data.id || prev.pickupId === data.pickupId) && prev.remainingSeconds != null
+                ? Math.min(prev.remainingSeconds, remaining)
+                : remaining
+            };
+          });
+        } else {
+          setPendingRequest(null);
+        }
       } else {
         setPendingRequest(null);
       }
@@ -170,27 +188,45 @@ export default function VolunteerDashboard() {
     }, 1e3);
     return () => clearInterval(timer);
   }, [pendingRequest]);
+  const [isTogglingAvailability, setIsTogglingAvailability] = useState(false);
   const handleToggleAvailability = async () => {
+    if (activeRun) {
+      setFeedback({
+        type: "error",
+        message: "Cannot change availability while an active delivery is in progress."
+      });
+      setTimeout(() => setFeedback(null), 3e3);
+      return;
+    }
     const volId = volunteerProfile?.id || user?.profileId || user?.id;
-    if (!volId) return;
+    if (!volId || isTogglingAvailability) return;
     const newStatus = !isAvailable;
-    setIsAvailable(newStatus);
+    setIsTogglingAvailability(true);
     try {
       await api.volunteers.toggleAvailability(volId, newStatus);
+      setIsAvailable(newStatus);
       setFeedback({
         type: "success",
         message: `Status updated to ${newStatus ? "\u{1F7E2} ONLINE - Ready for Pickups" : "\u{1F534} OFFLINE"}`
       });
       setTimeout(() => setFeedback(null), 3e3);
     } catch (e) {
-      setIsAvailable(!newStatus);
-      setFeedback({ type: "error", message: "Failed to update availability: " + e.message });
+      const errorMsg = e?.message || "Failed to update availability";
+      setFeedback({ type: "error", message: `Failed to update availability: ${errorMsg}` });
       setTimeout(() => setFeedback(null), 3e3);
+    } finally {
+      setIsTogglingAvailability(false);
     }
   };
-  const handleAcceptAssignment = async (pickupId) => {
+  const handleAcceptAssignment = async (assignmentId) => {
+    if (!assignmentId) {
+      setFeedback({ type: "error", message: "Invalid assignment ID." });
+      setPendingRequest(null);
+      return;
+    }
+    setIsAccepting(true);
     try {
-      await api.volunteerAssignments.accept(pickupId);
+      await api.volunteerAssignments.accept(assignmentId);
       setFeedback({ type: "success", message: "Assignment Accepted! En route to pickup location." });
       setPendingRequest(null);
       reloadVolunteerData();
@@ -198,25 +234,35 @@ export default function VolunteerDashboard() {
     } catch (e) {
       setFeedback({ type: "error", message: "Failed to accept assignment: " + e.message });
       setTimeout(() => setFeedback(null), 3500);
+    } finally {
+      setIsAccepting(false);
     }
   };
-  const handleRejectAssignment = async (pickupId) => {
+  const handleRejectAssignment = async (assignmentId) => {
+    if (!assignmentId) {
+      setFeedback({ type: "error", message: "Invalid assignment ID." });
+      setPendingRequest(null);
+      return;
+    }
+    setIsRejecting(true);
     try {
-      const res = await api.volunteerAssignments.reject(pickupId);
+      const res = await api.volunteerAssignments.reject(assignmentId);
       setFeedback({
         type: "success",
-        message: res.reassignedTo ? `Assignment declined. Re-assigned to next nearest volunteer (${res.reassignedTo}).` : "Assignment declined. Returning to waiting state."
+        message: res?.reassignedTo ? `Assignment declined. Re-assigned to next nearest volunteer (${res.reassignedTo}).` : "Assignment declined. Returning to waiting state."
       });
       setPendingRequest(null);
       setTimeout(() => setFeedback(null), 3500);
     } catch (e) {
       setFeedback({ type: "error", message: "Failed to reject assignment: " + e.message });
       setTimeout(() => setFeedback(null), 3500);
+    } finally {
+      setIsRejecting(false);
     }
   };
   const handleArrivedAtDonor = async (pickupId) => {
     try {
-      await api.pickups.updateStatus(pickupId, "ACCEPTED", "Volunteer arrived at donor pickup location.");
+      await api.pickups.updateStatus(pickupId, "AT_DONOR", "Volunteer arrived at donor pickup location.");
       setFeedback({ type: "success", message: "Status updated: Arrived at donor location. Complete Food Inspection next!" });
       reloadVolunteerData();
       setTimeout(() => setFeedback(null), 3500);
@@ -348,10 +394,7 @@ export default function VolunteerDashboard() {
       }
     };
   }, [videoStream]);
-  const safePickups = Array.isArray(pickupsList) ? pickupsList : [];
-  const activeRuns = safePickups.filter((p) => p && p.pickupStatus !== "COMPLETED");
-  const pastRuns = safePickups.filter((p) => p && p.pickupStatus === "COMPLETED");
-  const activeRun = activeRuns.length > 0 ? activeRuns[0] : null;
+
   return <DashboardLayout user={user} activeTab={activeTab} setActiveTab={setActiveTab}>
       <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-7xl mx-auto w-full">
         
@@ -408,20 +451,32 @@ export default function VolunteerDashboard() {
                     <Camera className="w-4 h-4 text-emerald-400" />
                     <span>Selfie</span>
                   </button>
-                  <span className={`absolute -bottom-1 -right-1 w-5 h-5 rounded-full border-2 border-white flex items-center justify-center ${isAvailable ? "bg-emerald-500" : "bg-slate-400"}`} title={isAvailable ? "Online" : "Offline"}>
+                  <span className={`absolute -bottom-1 -right-1 w-5 h-5 rounded-full border-2 border-white flex items-center justify-center ${activeRun ? "bg-amber-500" : isAvailable ? "bg-emerald-500" : "bg-slate-400"}`} title={activeRun ? "On Delivery" : isAvailable ? "Online" : "Offline"}>
                     <span className="w-2 h-2 rounded-full bg-white animate-pulse" />
                   </span>
                 </div>
 
                 <div className="space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="inline-flex items-center space-x-1 bg-emerald-50 text-emerald-800 border border-emerald-200/60 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider">
-                      <Sparkles className="w-3 h-3 text-emerald-600" />
-                      <span>On-Duty Courier</span>
+                    <span className={`inline-flex items-center space-x-1 border px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
+                      activeRun
+                        ? "bg-amber-50 text-amber-800 border-amber-200/60"
+                        : isAvailable
+                          ? "bg-emerald-50 text-emerald-800 border-emerald-200/60"
+                          : "bg-slate-100 text-slate-600 border-slate-200"
+                    }`}>
+                      <Sparkles className={`w-3 h-3 ${activeRun ? "text-amber-600" : isAvailable ? "text-emerald-600" : "text-slate-400"}`} />
+                      <span>{activeRun ? "On Delivery" : isAvailable ? "On-Duty Courier" : "Off-Duty Courier"}</span>
                     </span>
 
-                    <span className={`text-[10px] font-black uppercase px-2.5 py-0.5 rounded-full border ${isAvailable ? "bg-emerald-100 text-emerald-800 border-emerald-200" : "bg-slate-100 text-slate-600 border-slate-200"}`}>
-                      {isAvailable ? "\u{1F7E2} ONLINE" : "\u{1F534} OFFLINE"}
+                    <span className={`text-[10px] font-black uppercase px-2.5 py-0.5 rounded-full border ${
+                      activeRun
+                        ? "bg-amber-100 text-amber-800 border-amber-200"
+                        : isAvailable
+                          ? "bg-emerald-100 text-emerald-800 border-emerald-200"
+                          : "bg-slate-100 text-slate-600 border-slate-200"
+                    }`}>
+                      {activeRun ? "🟡 ON DELIVERY" : isAvailable ? "\u{1F7E2} ONLINE" : "\u{1F534} OFFLINE"}
                     </span>
                   </div>
 
@@ -494,12 +549,28 @@ export default function VolunteerDashboard() {
     /* ONLINE / OFFLINE TOGGLE BUTTON */
   }
                 <button
-    onClick={handleToggleAvailability}
-    className={`px-4 py-3 rounded-2xl font-black text-xs uppercase tracking-wider transition-all flex items-center justify-center gap-2 cursor-pointer shadow-xs shrink-0 w-full lg:w-auto ${isAvailable ? "bg-emerald-600 hover:bg-emerald-700 text-white" : "bg-slate-800 hover:bg-slate-700 text-slate-200"}`}
-    id="toggle-availability-btn"
-  >
-                  <span className={`w-2.5 h-2.5 rounded-full ${isAvailable ? "bg-white animate-pulse" : "bg-red-400"}`} />
-                  <span>{isAvailable ? "ONLINE - AVAILABLE" : "GO ONLINE"}</span>
+                  onClick={handleToggleAvailability}
+                  disabled={Boolean(activeRun) || isTogglingAvailability}
+                  title={activeRun ? "Cannot change availability while a delivery is in progress" : ""}
+                  className={`px-4 py-3 rounded-2xl font-black text-xs uppercase tracking-wider transition-all flex items-center justify-center gap-2 shadow-xs shrink-0 w-full lg:w-auto ${
+                    activeRun
+                      ? "bg-slate-800 text-amber-400 border border-amber-500/40 cursor-not-allowed opacity-90"
+                      : isAvailable
+                        ? "bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer"
+                        : "bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer"
+                  } ${isTogglingAvailability ? "opacity-50 cursor-wait" : ""}`}
+                  id="toggle-availability-btn"
+                >
+                  <span className={`w-2.5 h-2.5 rounded-full ${activeRun ? "bg-amber-400 animate-pulse" : isAvailable ? "bg-white animate-pulse" : "bg-red-400"}`} />
+                  <span>
+                    {activeRun
+                      ? "DELIVERY IN PROGRESS"
+                      : isTogglingAvailability
+                        ? "UPDATING..."
+                        : isAvailable
+                          ? "ONLINE - AVAILABLE (GO OFFLINE)"
+                          : "GO ONLINE"}
+                  </span>
                 </button>
               </div>
 
@@ -508,7 +579,8 @@ export default function VolunteerDashboard() {
             {
     /* TARGETED DISPATCH REQUEST CARD (ONLY ASSIGNED VOLUNTEER SEES THIS!) */
   }
-            {pendingRequest && <div className="bg-slate-900 text-white border-2 border-amber-400 p-6 rounded-3xl shadow-xl space-y-5 animate-pulse-subtle" id="volunteer-pending-request-card">
+            {pendingRequest && (pendingRequest.id || pendingRequest.pickupId || pendingRequest.donationId) && (pendingRequest.status === "PENDING" || pendingRequest.status === "OFFERED") && (pendingRequest.remainingSeconds == null || pendingRequest.remainingSeconds > 0) && (
+              <div className="bg-slate-900 text-white border-2 border-amber-400 p-6 rounded-3xl shadow-xl space-y-5 animate-pulse-subtle" id="volunteer-pending-request-card">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-800 pb-4">
                   <div className="flex items-center gap-3.5">
                     <div className="w-11 h-11 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-400 shrink-0">
@@ -527,25 +599,27 @@ export default function VolunteerDashboard() {
                     </div>
                   </div>
 
-                  {pendingRequest.remainingSeconds !== void 0 && <div className="flex items-center gap-2 bg-red-950/80 border border-red-500/30 px-3.5 py-2 rounded-2xl text-red-400 shrink-0">
+                  {pendingRequest.remainingSeconds !== void 0 && pendingRequest.remainingSeconds > 0 && (
+                    <div className="flex items-center gap-2 bg-red-950/80 border border-red-500/30 px-3.5 py-2 rounded-2xl text-red-400 shrink-0">
                       <Clock className="w-4 h-4 text-red-400 shrink-0 animate-spin" />
                       <span className="text-xs font-mono font-black">
                         Expires in {Math.floor(pendingRequest.remainingSeconds / 60)}:
                         {String(pendingRequest.remainingSeconds % 60).padStart(2, "0")}s
                       </span>
-                    </div>}
+                    </div>
+                  )}
                 </div>
 
                 <div className="grid md:grid-cols-2 gap-4 text-xs font-medium">
                   <div className="p-4 bg-slate-950/90 rounded-2xl border border-slate-800 space-y-1.5">
                     <span className="text-slate-400 font-bold uppercase tracking-wider text-[9px] block">
-                      📍 Food Collection Point (Distance: {pendingRequest.distanceKm} KM)
+                      📍 Food Collection Point (Distance: {pendingRequest.distanceKm != null ? `${pendingRequest.distanceKm} KM` : "Nearby"})
                     </span>
-                    <span className="font-black text-white block text-base">{pendingRequest.foodName}</span>
-                    <span className="text-xs text-slate-300 font-semibold block">{pendingRequest.donorName}</span>
+                    <span className="font-black text-white block text-base">{pendingRequest.foodName || "Surplus Food Rescue"}</span>
+                    <span className="text-xs text-slate-300 font-semibold block">{pendingRequest.donorName || "Food Donor"}</span>
                     <p className="text-xs text-slate-400 font-normal leading-relaxed pt-1 flex items-start gap-1">
                       <MapPin className="w-4 h-4 text-rose-500 shrink-0 mt-0.5" />
-                      {pendingRequest.pickupAddress || pendingRequest.donorAddress || "Donor Address"}
+                      {pendingRequest.pickupAddress || pendingRequest.donorAddress || "Pickup location provided upon acceptance"}
                     </p>
                   </div>
 
@@ -553,31 +627,34 @@ export default function VolunteerDashboard() {
                     <span className="text-slate-400 font-bold uppercase tracking-wider text-[9px] block">
                       🏢 Recipient NGO Shelter
                     </span>
-                    <span className="font-black text-white block text-base">{pendingRequest.ngoName}</span>
+                    <span className="font-black text-white block text-base">{pendingRequest.ngoName || "Community Partner"}</span>
                     <p className="text-xs text-slate-400 font-normal leading-relaxed pt-1 flex items-start gap-1">
                       <MapPin className="w-4 h-4 text-indigo-400 shrink-0 mt-0.5" />
-                      {pendingRequest.ngoAddress || "NGO Address"}
+                      {pendingRequest.ngoAddress || "NGO destination provided upon acceptance"}
                     </p>
                   </div>
                 </div>
 
                 <div className="flex flex-col sm:flex-row gap-3 pt-2 justify-end">
                   <button
-    onClick={() => handleRejectAssignment(pendingRequest.pickupId)}
-    className="bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-black uppercase tracking-wider px-6 py-3 rounded-2xl transition-all cursor-pointer border border-slate-700"
-    id="reject-assignment-btn"
-  >
-                    Reject Assignment
+                    onClick={() => handleRejectAssignment(pendingRequest.id || pendingRequest.pickupId || pendingRequest.donationId)}
+                    disabled={isRejecting || isAccepting}
+                    className="bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-slate-300 text-xs font-black uppercase tracking-wider px-6 py-3 rounded-2xl transition-all cursor-pointer border border-slate-700"
+                    id="reject-assignment-btn"
+                  >
+                    {isRejecting ? "Rejecting..." : "Reject Assignment"}
                   </button>
                   <button
-    onClick={() => handleAcceptAssignment(pendingRequest.pickupId)}
-    className="bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black uppercase tracking-wider px-7 py-3 rounded-2xl transition-all flex items-center justify-center gap-2 cursor-pointer shadow-md"
-    id="accept-assignment-btn"
-  >
-                    <Check className="w-4.5 h-4.5" /> Accept Assignment
+                    onClick={() => handleAcceptAssignment(pendingRequest.id || pendingRequest.pickupId || pendingRequest.donationId)}
+                    disabled={isAccepting || isRejecting}
+                    className="bg-amber-400 hover:bg-amber-300 disabled:opacity-50 text-slate-950 text-xs font-black uppercase tracking-wider px-7 py-3 rounded-2xl transition-all flex items-center justify-center gap-2 cursor-pointer shadow-md"
+                    id="accept-assignment-btn"
+                  >
+                    <Check className="w-4.5 h-4.5" /> {isAccepting ? "Accepting..." : "Accept Assignment"}
                   </button>
                 </div>
-              </div>}
+              </div>
+            )}
 
             {
     /* STATE 1: BEFORE ASSIGNMENT ("Waiting for Pickup Requests") */
@@ -644,7 +721,7 @@ export default function VolunteerDashboard() {
                 </div>
 
                 <div>
-                  {isVerified ? <span className="bg-emerald-50 text-emerald-800 border border-emerald-200/50 text-[10px] font-black uppercase tracking-wider px-3 py-1.5 rounded-xl flex items-center gap-1.5">
+                  {isCourierVerified ? <span className="bg-emerald-50 text-emerald-800 border border-emerald-200/50 text-[10px] font-black uppercase tracking-wider px-3 py-1.5 rounded-xl flex items-center gap-1.5">
                       <UserCheck className="w-3.5 h-3.5 text-emerald-600" />
                       <span>✓ Fully Verified Courier</span>
                     </span> : <span className="bg-amber-50 text-amber-800 border border-amber-200/50 text-[10px] font-black uppercase tracking-wider px-3 py-1.5 rounded-xl flex items-center gap-1.5">
@@ -654,7 +731,7 @@ export default function VolunteerDashboard() {
                 </div>
               </div>
 
-              {!isVerified ? <div className="space-y-4">
+              {!isCourierVerified ? <div className="space-y-4">
                   {!showScanner ? <div className="p-8 bg-slate-50 border border-slate-150 rounded-2xl text-center space-y-4">
                       <div className="w-12 h-12 rounded-full bg-indigo-50 border border-indigo-150 flex items-center justify-center mx-auto text-indigo-600">
                         <Camera className="w-6 h-6" />

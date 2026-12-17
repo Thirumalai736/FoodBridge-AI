@@ -151,16 +151,33 @@ export default function DashboardLayout({ user: userProp, activeTab, setActiveTa
   const dropdownRef = useRef(null);
   useEffect(() => {
     if (!userId) return;
+    let stopPolling = false;
+    let intervalId = null;
     const fetchNotifications = () => {
-      api.notifications.getAll().then((data) => {
-        setNotificationsList(data);
-      }).catch((err) => {
-        console.warn("Failed to update notification alerts passive channel:", err);
-      });
+      if (stopPolling || !api?.notifications?.getAll) return;
+      try {
+        const p = api.notifications.getAll();
+        if (p && typeof p.then === "function") {
+          p.then((data) => {
+            if (Array.isArray(data)) setNotificationsList(data);
+          }).catch((err) => {
+            console.warn("Failed to update notification alerts passive channel:", err);
+            if (err?.status === 401 || err?.status === 403) {
+              stopPolling = true;
+              if (intervalId) clearInterval(intervalId);
+            }
+          });
+        }
+      } catch (err) {
+        console.warn("Failed to query passive alerts:", err);
+      }
     };
     fetchNotifications();
-    const interval = setInterval(fetchNotifications, 5e3);
-    return () => clearInterval(interval);
+    intervalId = setInterval(fetchNotifications, 5e3);
+    return () => {
+      stopPolling = true;
+      if (intervalId) clearInterval(intervalId);
+    };
   }, [userId]);
   useEffect(() => {
     const handleClickOutside = (event) => {

@@ -76,13 +76,18 @@ export default function NgoSmartMatching({ user, availableDonations, onClaimSucc
     setMessage("");
     try {
       const scheduledTime = new Date(Date.now() + 45 * 60 * 1e3).toISOString();
-      await api.pickups.claim(
-        donationId,
-        user.profileId || user.id,
-        scheduledTime,
-        `Claimed via Smart Match Optimization console. Route optimized dynamically.`
+      const notes = `Claimed via Smart Match Optimization console. Route optimized dynamically.`;
+      const claimResult = await api.donations.claim(donationId, {
+        scheduledPickupTime: scheduledTime,
+        routingNotes: notes,
+        remarks: notes
+      });
+      const courierAssigned = claimResult?.status === "VOLUNTEER_ASSIGNED" || claimResult?.assignmentStatus === "PENDING" || claimResult?.assignmentStatus === "ACCEPTED";
+      setMessage(
+        courierAssigned
+          ? `Successfully secured Lot #${donationId} (${name})! Courier assigned.`
+          : `Successfully secured Lot #${donationId} (${name})! Waiting for available volunteer.`
       );
-      setMessage(`Successfully secured Lot #${donationId} (${name})!`);
       setTimeout(() => {
         onClaimSuccess();
         setMessage("");
