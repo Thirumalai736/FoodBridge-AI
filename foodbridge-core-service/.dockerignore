@@ -1,8 +1,0 @@
-target
-.mvn
-.git
-.gitignore
-.vscode
-.idea
-*.log
-.env
